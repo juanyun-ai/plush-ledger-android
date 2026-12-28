@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>绒绒记账管理台</title>
-    <meta name="description" content="绒绒记账反馈、消息、版本和远程配置管理后台。" />
+    <meta name="description" content="绒绒记账 Android、iOS、微信小程序的运营、版本、安全和远程配置管理后台。" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -282,12 +282,13 @@
           <div class="panel-heading inline">
             <div>
               <h2>版本更新</h2>
-              <p>App 版本来自 Android 发布记录；小程序版本预留同一视图，未来有小程序版本记录时会自动进入筛选。</p>
+              <p>Android、iOS 与微信小程序使用独立版本号、构建号和发布阶段；候选、开发、审核与正式状态不会混写。</p>
             </div>
             <div class="filter-group" aria-label="版本来源筛选">
               <button class="filter-chip active" data-source-filter="versions" data-source-value="all" type="button">全部</button>
-              <button class="filter-chip" data-source-filter="versions" data-source-value="app" type="button">只看 App</button>
-              <button class="filter-chip" data-source-filter="versions" data-source-value="mini" type="button">只看小程序</button>
+              <button class="filter-chip" data-source-filter="versions" data-source-value="android" type="button">Android</button>
+              <button class="filter-chip" data-source-filter="versions" data-source-value="ios" type="button">iOS</button>
+              <button class="filter-chip" data-source-filter="versions" data-source-value="wechat_mini" type="button">微信小程序</button>
             </div>
           </div>
           <div class="split">
@@ -295,16 +296,26 @@
               <h2>版本配置</h2>
               <label>平台
                 <select id="versionPlatform">
-                  <option value="android">App Android</option>
-                  <option value="mini_program">微信小程序</option>
+                  <option value="android">Android App</option>
+                  <option value="ios">iOS App</option>
+                  <option value="wechat_mini">微信小程序</option>
                 </select>
               </label>
-              <label>versionCode<input id="versionCode" type="number" min="1" required /></label>
-              <label>versionName<input id="versionName" placeholder="1.0.6" required maxlength="32" /></label>
-              <label>APK URL<input id="apkUrl" type="url" required /></label>
-              <label>备用 APK URL<input id="backupApkUrl" type="url" /></label>
-              <label>SHA-256<input id="sha256" required maxlength="64" /></label>
-              <label>文件大小 Byte<input id="fileSizeBytes" type="number" min="1" required /></label>
+              <label>发布阶段
+                <select id="releaseStage">
+                  <option value="candidate">候选版</option>
+                  <option value="development">开发版</option>
+                  <option value="review">审核版</option>
+                  <option value="production">正式版</option>
+                  <option value="retired">已退役</option>
+                </select>
+              </label>
+              <label><span id="versionCodeLabel">versionCode</span><input id="versionCode" type="number" min="1" required /></label>
+              <label><span id="versionNameLabel">versionName</span><input id="versionName" placeholder="1.5.0" required maxlength="32" /></label>
+              <label><span id="artifactUrlLabel">APK URL</span><input id="apkUrl" type="url" /></label>
+              <label><span id="backupArtifactUrlLabel">备用 APK URL</span><input id="backupApkUrl" type="url" /></label>
+              <label><span id="artifactShaLabel">APK SHA-256</span><input id="sha256" maxlength="64" /></label>
+              <label><span id="artifactSizeLabel">APK 文件大小 Byte</span><input id="fileSizeBytes" type="number" min="1" /></label>
               <label>更新说明<textarea id="releaseNotes" maxlength="3000"></textarea></label>
               <label class="checkbox"><input id="mandatory" type="checkbox" /> 强制更新</label>
               <label class="checkbox"><input id="active" type="checkbox" checked /> 启用</label>

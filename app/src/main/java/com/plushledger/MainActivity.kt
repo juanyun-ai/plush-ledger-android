@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.ChatBubble
@@ -43,7 +44,6 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
@@ -71,6 +71,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +119,7 @@ import com.plushledger.update.AppUpdateManager
 import com.plushledger.update.UpdateDownloadPhase
 import com.plushledger.update.UpdateDownloadUiState
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 class MainActivity : FragmentActivity() {
     private lateinit var updateManager: AppUpdateManager
@@ -285,7 +287,7 @@ private fun StableVisualScale(content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("plush_user_settings", Context.MODE_PRIVATE) }
-    var userScale by remember { mutableStateOf(prefs.getFloat("app_font_scale", 1f)) }
+    var userScale by remember { mutableFloatStateOf(prefs.getFloat("app_font_scale", 1f)) }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "app_font_scale") userScale = prefs.getFloat("app_font_scale", 1f)
@@ -509,8 +511,8 @@ private fun UpdateDownloadStatusDialog(
 }
 
 private fun formatDownloadBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024L -> String.format("%.1f MB", bytes / (1024f * 1024f))
-    bytes >= 1024L -> String.format("%.0f KB", bytes / 1024f)
+    bytes >= 1024L * 1024L -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024f * 1024f))
+    bytes >= 1024L -> String.format(Locale.ROOT, "%.0f KB", bytes / 1024f)
     else -> "$bytes B"
 }
 
@@ -866,13 +868,15 @@ private fun AuthPrimaryButton(
     text: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     enabled: Boolean,
-    modifier: Modifier = Modifier.fillMaxWidth(),
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val palette = LocalPlushPalette.current
     val shape = RoundedCornerShape(26.dp)
     Box(
-        modifier = modifier.height(50.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .height(50.dp)
             .shadow(if (enabled) 10.dp else 0.dp, shape, spotColor = palette.rose.copy(alpha = 0.3f))
             .clip(shape)
             .background(
@@ -1187,7 +1191,7 @@ private data class NavItem(val tab: AppTab, val label: String, val icon: android
 
 private val navItems = listOf(
     NavItem(AppTab.HOME, "首页", Icons.Default.Home),
-    NavItem(AppTab.BILLS, "账单", Icons.Default.ReceiptLong),
+    NavItem(AppTab.BILLS, "账单", Icons.AutoMirrored.Filled.ReceiptLong),
     NavItem(AppTab.STATS, "统计", Icons.Default.PieChart),
     NavItem(AppTab.MY, "我的", Icons.Default.Person)
 )

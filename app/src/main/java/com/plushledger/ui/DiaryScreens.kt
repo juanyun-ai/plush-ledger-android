@@ -34,7 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -137,7 +138,7 @@ fun DiaryScreen(userId: String, quotes: List<String>, locationHint: String = "",
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回", tint = palette.ink) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = palette.ink) }
                 Column(Modifier.weight(1f)) {
                     Text("绒绒日记", color = palette.ink, fontWeight = FontWeight.Black, fontSize = 27.sp)
                     Text("把今天的心情，轻轻写下来。", color = palette.muted, fontSize = 12.sp)
@@ -458,7 +459,7 @@ private fun DiaryOutlineActionButton(
 private fun SwipeDeleteDiaryHistoryCard(entry: DiaryEntry, selected: Boolean, onSelectionChange: () -> Unit, onClick: () -> Unit, onDelete: () -> Unit) {
     val palette = LocalPlushPalette.current
     val reveal = with(LocalDensity.current) { 86.dp.toPx() }
-    var offsetX by remember(entry.id) { mutableStateOf(0f) }
+    var offsetX by remember(entry.id) { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().height(74.dp),
@@ -654,7 +655,7 @@ private fun DiaryStatusDialog(selected: String, onDismiss: () -> Unit, onSelect:
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.ArrowBack, "关闭", tint = palette.ink) }
+                    IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "关闭", tint = palette.ink) }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("设个状态", color = palette.ink, fontWeight = FontWeight.Black, fontSize = 22.sp)
                         Text("只在你的日记里保存", color = palette.muted, fontSize = 11.sp)

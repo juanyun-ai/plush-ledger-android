@@ -1,4 +1,7 @@
 {
+  "imports": {
+    "@supabase/functions-js/edge-runtime.d.ts": "jsr:@supabase/functions-js@2.110.8/edge-runtime.d.ts"
+  },
   "compilerOptions": {
     "strict": true
   }

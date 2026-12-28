@@ -1,3 +1,7 @@
+import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -9,32 +13,32 @@ android {
     namespace = "com.plushledger"
     compileSdk = 36
 
-    val releaseStorePath = providers.gradleProperty("RONGRONG_RELEASE_STORE_FILE").orNull
-    val releaseStorePassword = providers.gradleProperty("RONGRONG_RELEASE_STORE_PASSWORD").orNull
-    val releaseKeyAlias = providers.gradleProperty("RONGRONG_RELEASE_KEY_ALIAS").orNull
-    val releaseKeyPassword = providers.gradleProperty("RONGRONG_RELEASE_KEY_PASSWORD").orNull
-    val useLegacyDebugSigning = providers.gradleProperty("RONGRONG_USE_LEGACY_DEBUG_SIGNING").orNull
-        ?.toBooleanStrictOrNull() ?: true
-
-    signingConfigs {
-        if (!releaseStorePath.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() &&
-            !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()
-        ) {
-            create("release") {
-                storeFile = file(releaseStorePath)
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
-            }
-        }
+    /*
+     * Public versions through 1.4.0 were signed with this machine's historical
+     * Android debug certificate. A different key cannot update those installs.
+     *
+     * Release builds are therefore unsigned by default. Producing an update for
+     * the existing public line is an explicit, auditable choice:
+     *   -PRONGRONG_SIGNING_MODE=legacy-continuity
+     *
+     * A future private production key must ship under a separately planned app
+     * identity; silently switching the key for this applicationId is forbidden.
+     */
+    val signingMode = providers.gradleProperty("RONGRONG_SIGNING_MODE")
+        .orElse("unsigned")
+        .get()
+    require(signingMode in setOf("unsigned", "legacy-continuity")) {
+        "RONGRONG_SIGNING_MODE must be 'unsigned' or 'legacy-continuity'."
     }
+    val legacyContinuityCertificateSha256 =
+        "A68F1E9DB827FE48C0699F3FF7C88B29C2219174B5DA8B8B8BB1F5590B213584"
 
     defaultConfig {
         applicationId = "online.xiaoxing.rongrongledger"
         minSdk = 26
         targetSdk = 36
-        versionCode = 140
-        versionName = "1.4.0"
+        versionCode = 150
+        versionName = "1.5.0"
 
         val supabaseUrl = providers.gradleProperty("SUPABASE_URL").orNull ?: ""
         val supabaseAnonKey = providers.gradleProperty("SUPABASE_ANON_KEY").orNull ?: ""
@@ -49,13 +53,11 @@ android {
 
     buildTypes {
         getByName("release") {
-            // Existing public installs use this certificate; changing it would break in-place updates.
-            signingConfig = if (useLegacyDebugSigning) {
+            // Existing public installs use this certificate; changing it breaks in-place updates.
+            signingConfig = if (signingMode == "legacy-continuity") {
                 signingConfigs.getByName("debug")
             } else {
-                requireNotNull(signingConfigs.findByName("release")) {
-                    "Release signing properties are required when legacy debug signing is disabled."
-                }
+                null
             }
             isMinifyEnabled = true
             isShrinkResources = true
@@ -63,6 +65,60 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+    }
+
+    val verifyLegacyContinuityKey = tasks.register("verifyLegacyContinuityKey") {
+        group = "verification"
+        description = "Fails unless the selected legacy keystore is the exact public-install certificate."
+        onlyIf { signingMode == "legacy-continuity" }
+        doLast {
+            val config = signingConfigs.getByName("debug")
+            val storeFile = requireNotNull(config.storeFile) {
+                "The historical continuity keystore path is unavailable."
+            }
+            check(storeFile.isFile) {
+                "Historical continuity keystore not found: ${storeFile.absolutePath}"
+            }
+            val storePassword = requireNotNull(config.storePassword).toCharArray()
+            val keyAlias = requireNotNull(config.keyAlias)
+            val keyStore = KeyStore.getInstance("JKS")
+            FileInputStream(storeFile).use { keyStore.load(it, storePassword) }
+            val certificate = requireNotNull(keyStore.getCertificate(keyAlias)) {
+                "Alias '$keyAlias' is missing from the continuity keystore."
+            }
+            val actualSha256 = MessageDigest.getInstance("SHA-256")
+                .digest(certificate.encoded)
+                .joinToString("") { "%02X".format(it) }
+            check(actualSha256 == legacyContinuityCertificateSha256) {
+                "Refusing to sign: selected certificate is $actualSha256, " +
+                    "but public installs require $legacyContinuityCertificateSha256."
+            }
+            println("Historical continuity certificate verified: ${actualSha256.lowercase()}")
+        }
+    }
+
+    if (signingMode == "legacy-continuity") {
+        tasks.matching {
+            it.name == "validateSigningRelease" || it.name == "packageRelease"
+        }.configureEach {
+            dependsOn(verifyLegacyContinuityKey)
+        }
+    }
+
+    tasks.register("printReleaseSigningPolicy") {
+        group = "verification"
+        description = "Prints the signing policy selected for the release build."
+        if (signingMode == "legacy-continuity") {
+            dependsOn(verifyLegacyContinuityKey)
+        }
+        doLast {
+            val detail = when (signingMode) {
+                "legacy-continuity" ->
+                    "legacy-continuity: exact historical certificate verified at build time"
+                else -> "unsigned: safe for CI verification, not publishable"
+            }
+            println("RongRong release signing mode: $detail")
         }
     }
 

@@ -1,0 +1,13 @@
+*.apk -diff
+*.aab -diff
+*.jks -diff
+*.keystore -diff
+*.png -diff
+*.jpg -diff
+*.jpeg -diff
+*.webp -diff
+*.zip -diff
+*.gz -diff
+*.docx -diff
+*.pptx -diff
+*.pdf -diff

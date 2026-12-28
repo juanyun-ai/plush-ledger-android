@@ -1,5 +1,5 @@
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import "@supabase/functions-js/edge-runtime.d.ts";
+import { createClient, type AuthUser, type SupabaseClient } from "@supabase/supabase-js";
 
 type Json = Record<string, unknown>;
 
@@ -80,12 +80,12 @@ async function requireAdmin(request: Request, env: ReturnType<typeof readEnv>) {
   return { admin, user: data.user, profile };
 }
 
-async function dashboard(admin: ReturnType<typeof createClient>, userId: string, body: Json) {
+async function dashboard(admin: SupabaseClient, userId: string, body: Json) {
   const [appFeedback, miniFeedback, messages, versions, config, profile, analytics, opsStats] = await Promise.all([
     select(admin, "feedback", "id,user_id,email,content,status,source,page,app_version,developer_reply,replied_at,reply_seen_at,created_at,updated_at", "created_at", false, 200),
     select(admin, "mini_feedback", "id,mini_user_id,contact,content,category,status,source,page,app_version,developer_reply,replied_at,reply_seen_at,created_at,updated_at", "created_at", false, 200),
     select(admin, "official_messages", "id,title,body,source_key,created_at,updated_at", "created_at", false, 100),
-    select(admin, "app_versions", "id,platform,version_code,version_name,apk_url,backup_apk_url,sha256,file_size_bytes,release_notes,is_mandatory,active,published_at,created_at,updated_at", "version_code", false, 60),
+    select(admin, "app_versions", "id,platform,version_code,version_name,release_stage,artifact_kind,artifact_url,backup_artifact_url,artifact_sha256,artifact_size_bytes,apk_url,backup_apk_url,sha256,file_size_bytes,release_notes,is_mandatory,active,published_at,created_at,updated_at", "version_code", false, 60),
     select(admin, "app_config", "key,value,description,active,updated_at", "updated_at", false, 100),
     admin.from("profiles").select("id,display_name,email,role,membership_tier").eq("id", userId).maybeSingle(),
     loadAnalytics(admin, body),
@@ -103,7 +103,7 @@ async function dashboard(admin: ReturnType<typeof createClient>, userId: string,
   };
 }
 
-async function loadAnalytics(admin: ReturnType<typeof createClient>, body: Json = {}) {
+async function loadAnalytics(admin: SupabaseClient, body: Json = {}) {
   const now = Date.now();
   const selectedDate = requestedDateKey(body.date, now);
   const selectedStart = dayStartFromKey(selectedDate);
@@ -135,7 +135,7 @@ async function loadAnalytics(admin: ReturnType<typeof createClient>, body: Json 
     select(admin, "mini_feedback", "id,mini_user_id,status,created_at,updated_at", "created_at", false, 1000),
     selectOptional(admin, "profile_name_history", "id,user_id,old_display_name,new_display_name,changed_at,source,created_at", "changed_at", false, 2000),
     selectOptional(admin, "mini_profile_name_history", "id,user_id,old_display_name,new_display_name,changed_at,source,created_at", "changed_at", false, 2000),
-    select(admin, "app_versions", "platform,version_code,version_name,apk_url,file_size_bytes,active,published_at,updated_at", "version_code", false, 20),
+    select(admin, "app_versions", "platform,version_code,version_name,release_stage,artifact_kind,artifact_url,artifact_size_bytes,apk_url,file_size_bytes,active,published_at,updated_at", "version_code", false, 20),
   ]);
   if (authUsersResult.error) throw new Error(`Unable to load auth users: ${authUsersResult.error.message}`);
 
@@ -281,14 +281,27 @@ async function loadAnalytics(admin: ReturnType<typeof createClient>, body: Json 
   };
 }
 
-async function loadOpsStats(admin: ReturnType<typeof createClient>) {
-  const { data, error } = await admin.rpc("admin_ops_stats");
-  if (error) return { error: error.message };
-  return (data && typeof data === "object" ? data : {}) as Json;
+async function loadOpsStats(admin: SupabaseClient) {
+  const [capacityResult, healthResult] = await Promise.all([
+    admin.rpc("admin_ops_stats"),
+    admin.rpc("backend_health_snapshot"),
+  ]);
+  const stats = capacityResult.data && typeof capacityResult.data === "object"
+    ? capacityResult.data as Json
+    : {};
+  if (capacityResult.error) stats.error = capacityResult.error.message;
+  stats.backend_health = healthResult.data && typeof healthResult.data === "object"
+    ? healthResult.data
+    : {};
+  if (healthResult.error) stats.backend_health_error = healthResult.error.message;
+  return stats;
 }
 
 function buildOpsOverview(stats: Json, versions: Json[]) {
   const database = stats.database && typeof stats.database === "object" ? stats.database as Json : {};
+  const backendHealth = stats.backend_health && typeof stats.backend_health === "object"
+    ? stats.backend_health as Json
+    : {};
   const buckets = Array.isArray(stats.storage) ? stats.storage as Json[] : [];
   const storageTotal = buckets.reduce((sum, row) => sum + numberValue(row.bytes), 0);
   const appReleaseBucket = buckets.find((row) => String(row.bucket_id || "") === "app-releases") ?? {};
@@ -303,12 +316,14 @@ function buildOpsOverview(stats: Json, versions: Json[]) {
   const databaseBytes = numberValue(database.bytes);
   const appReleasesBytes = numberValue(appReleaseBucket.bytes);
   if (stats.error) warnings.push(`容量 RPC 未部署或未授权：${stringValue(stats.error, 160)}`);
+  if (stats.backend_health_error) warnings.push(`后台健康 RPC 未部署或未授权：${stringValue(stats.backend_health_error, 160)}`);
   if (databaseBytes >= freeDatabaseLimitBytes * 0.7) warnings.push("数据库接近免费额度预警线，需要准备清理或升级");
   if (storageTotal >= freeStorageLimitBytes * 0.7) warnings.push("Supabase Storage 接近免费额度预警线，APK 与大图应迁出");
   if (appReleasesBytes >= 300 * 1024 * 1024) warnings.push("app-releases 桶已有较多旧 APK，建议确认旧客户端依赖后清理");
   if (!usesVolcTos) warnings.push("当前版本下载链路未发现火山 TOS；TOS 资源包目前不是主承载");
 
   return {
+    backend_health: backendHealth,
     database: {
       bytes: databaseBytes,
       pretty: stringValue(database.pretty, 40),
@@ -342,8 +357,8 @@ function buildOpsOverview(stats: Json, versions: Json[]) {
       note: "分享卡不再内置于 APK；实际手机占用以用户按需缓存为准。",
     },
     backup: {
-      status: "每月 1 次",
-      recommendation: "本机计划为每月 1 日 09:30；备份需保留 SHA-256 校验文件。",
+      status: "每月 1 次（强制加密）",
+      recommendation: "本机计划为每月 1 日 09:30；密文、SHA-256 与恢复口令必须分开保管，并按季度演练。",
     },
     monthly: [
       "检查 Supabase 数据库、Storage、函数错误和最近一次逻辑备份。",
@@ -480,7 +495,7 @@ function distributionBySource(users: Json[], field: string, emptyLabel: string, 
     buckets.set(label, row);
   }
   return Array.from(buckets.values())
-    .map((row) => ({ ...row, total: numberValue(row.App) + numberValue(row["小程序"]) }))
+    .map((row): Json => ({ ...row, total: numberValue(row.App) + numberValue(row["小程序"]) }))
     .sort((a, b) => numberValue(b.total) - numberValue(a.total) || String(a.label).localeCompare(String(b.label)))
     .slice(0, limit)
     .map(({ total: _total, ...row }) => row);
@@ -513,7 +528,7 @@ function buildTodayActivity(values: Record<string, number | string>) {
   ].map(([label, value, evidence]) => ({ label, value, evidence }));
 }
 
-function buildAppActivityEvents(authUsers: Array<any>, profiles: Json[], appActivityEvents: Json[]) {
+function buildAppActivityEvents(authUsers: AuthUser[], profiles: Json[], appActivityEvents: Json[]) {
   const events: Array<{ user_id: string; occurred_at: number; type: string }> = [];
   for (const row of appActivityEvents) {
     const userId = String(row.user_id ?? "");
@@ -553,7 +568,7 @@ function buildMiniActivityEvents(miniUsers: Json[], miniSessions: Json[], snapsh
 }
 
 function buildUserRows(
-  authUsers: Array<any>,
+  authUsers: AuthUser[],
   profiles: Json[],
   miniUsers: Json[],
   miniSessions: Json[],
@@ -802,20 +817,6 @@ function miniTransactionsFromSnapshots(snapshots: Json[]) {
   return rows;
 }
 
-function summarizeMiniSessions(rows: Json[], todayStart: number) {
-  const stats = new Map<string, ReturnType<typeof emptySessionStats>>();
-  for (const row of rows) {
-    const id = String(row.user_id ?? "");
-    if (!id) continue;
-    const stat = stats.get(id) ?? emptySessionStats();
-    const lastUsed = numberValue(row.last_used_at);
-    stat.last_login_at = Math.max(stat.last_login_at, lastUsed);
-    stat.today_logged_in = stat.today_logged_in || lastUsed >= todayStart;
-    stats.set(id, stat);
-  }
-  return stats;
-}
-
 function summarizeFeedback(rows: Json[], field: string) {
   const stats = new Map<string, ReturnType<typeof emptyFeedbackStats>>();
   for (const row of rows) {
@@ -837,16 +838,15 @@ function emptyActivityStats() {
   return { total_activity_events: 0, last_activity_at: 0, day_active: false };
 }
 
-function emptySessionStats() {
-  return { last_login_at: 0, today_logged_in: false };
-}
-
 function emptyFeedbackStats() {
   return { feedback_count: 0, last_feedback_at: 0 };
 }
 
-function mapBy(rows: Json[], field: string) {
-  return new Map(rows.map((row) => [String(row[field] ?? ""), row]).filter(([key]) => key));
+function mapBy(rows: Json[], field: string): Map<string, Json> {
+  const entries: Array<[string, Json]> = rows
+    .map((row): [string, Json] => [String(row[field] ?? ""), row])
+    .filter(([key]) => Boolean(key));
+  return new Map(entries);
 }
 
 function groupRowsByField(rows: Json[], field: string) {
@@ -978,40 +978,40 @@ function shortId(value: string): string {
 }
 
 async function select(
-  admin: ReturnType<typeof createClient>,
+  admin: SupabaseClient,
   table: string,
   columns: string,
   order: string,
   ascending: boolean,
   limit: number,
-) {
+): Promise<Json[]> {
   const { data, error } = await admin
     .from(table)
     .select(columns)
     .order(order, { ascending })
     .limit(limit);
   if (error) throw new Error(`Unable to load ${table}: ${error.message}`);
-  return data ?? [];
+  return (data ?? []) as unknown as Json[];
 }
 
 async function selectOptional(
-  admin: ReturnType<typeof createClient>,
+  admin: SupabaseClient,
   table: string,
   columns: string,
   order: string,
   ascending: boolean,
   limit: number,
-) {
+): Promise<Json[]> {
   const { data, error } = await admin
     .from(table)
     .select(columns)
     .order(order, { ascending })
     .limit(limit);
   if (error) return [];
-  return data ?? [];
+  return (data ?? []) as unknown as Json[];
 }
 
-async function updateFeedbackStatus(admin: ReturnType<typeof createClient>, body: Json) {
+async function updateFeedbackStatus(admin: SupabaseClient, body: Json) {
   const id = stringValue(body.id, 80);
   const status = stringValue(body.status, 20);
   if (!id || !allowedStatuses.has(status)) throw new Error("Invalid feedback status");
@@ -1032,7 +1032,7 @@ async function updateFeedbackStatus(admin: ReturnType<typeof createClient>, body
   return { ok: true };
 }
 
-async function replyFeedback(admin: ReturnType<typeof createClient>, body: Json) {
+async function replyFeedback(admin: SupabaseClient, body: Json) {
   const id = stringValue(body.id, 80);
   const reply = stringValue(body.reply, 500);
   if (!id) throw new Error("Invalid feedback id");
@@ -1065,7 +1065,7 @@ function normalizeFeedback(appRows: Json[], miniRows: Json[]) {
     data: "数据与同步",
     other: "其他",
   };
-  return [
+  const normalized: Json[] = [
     ...appRows.map((row) => ({
       ...row,
       email: row.email || (row.source === "app_local" ? "本地模式用户" : ""),
@@ -1091,10 +1091,11 @@ function normalizeFeedback(appRows: Json[], miniRows: Json[]) {
       page: row.page,
       app_version: row.app_version,
     })),
-  ].sort((a, b) => numberValue(b.created_at) - numberValue(a.created_at));
+  ];
+  return normalized.sort((a, b) => numberValue(b.created_at) - numberValue(a.created_at));
 }
 
-async function upsertMessage(admin: ReturnType<typeof createClient>, body: Json) {
+async function upsertMessage(admin: SupabaseClient, body: Json) {
   const id = stringValue(body.id, 80);
   const title = stringValue(body.title, 80);
   const messageBody = stringValue(body.body, 2000);
@@ -1113,7 +1114,7 @@ async function upsertMessage(admin: ReturnType<typeof createClient>, body: Json)
   return { ok: true };
 }
 
-async function deleteById(admin: ReturnType<typeof createClient>, table: string, body: Json) {
+async function deleteById(admin: SupabaseClient, table: string, body: Json) {
   const id = stringValue(body.id, 80);
   if (!id) throw new Error("Missing id");
   const { error } = await admin.from(table).delete().eq("id", id);
@@ -1121,16 +1122,35 @@ async function deleteById(admin: ReturnType<typeof createClient>, table: string,
   return { ok: true };
 }
 
-async function upsertVersion(admin: ReturnType<typeof createClient>, body: Json) {
+async function upsertVersion(admin: SupabaseClient, body: Json) {
   const platform = platformValue(body.platform);
+  const artifactUrl = optionalUrlValue(body.artifact_url ?? body.apk_url, "artifact_url");
+  const backupArtifactUrl = optionalUrlValue(
+    body.backup_artifact_url ?? body.backup_apk_url,
+    "backup_artifact_url",
+  );
+  const artifactSha256 = optionalSha256Value(body.artifact_sha256 ?? body.sha256);
+  const artifactSizeBytes = optionalPositiveInt(
+    body.artifact_size_bytes ?? body.file_size_bytes,
+    "artifact_size_bytes",
+  );
+  if (platform === "android" && !artifactUrl) throw new Error("artifact_url is required for Android");
+  if (platform === "android" && !artifactSha256) throw new Error("artifact_sha256 is required for Android");
+  if (platform === "android" && !artifactSizeBytes) throw new Error("artifact_size_bytes is required for Android");
   const payload = {
     platform,
     version_code: positiveInt(body.version_code, "version_code"),
     version_name: stringValue(body.version_name, 32),
-    apk_url: platform === "android" ? urlValue(body.apk_url, "apk_url") : optionalUrlValue(body.apk_url),
-    backup_apk_url: optionalUrlValue(body.backup_apk_url),
-    sha256: platform === "android" ? sha256Value(body.sha256) : optionalSha256Value(body.sha256),
-    file_size_bytes: platform === "android" ? positiveInt(body.file_size_bytes, "file_size_bytes") : optionalPositiveInt(body.file_size_bytes, "file_size_bytes"),
+    release_stage: releaseStageValue(body.release_stage),
+    artifact_kind: artifactKindValue(body.artifact_kind, platform, Boolean(artifactUrl)),
+    artifact_url: artifactUrl,
+    backup_artifact_url: backupArtifactUrl,
+    artifact_sha256: artifactSha256,
+    artifact_size_bytes: artifactSizeBytes,
+    apk_url: platform === "android" ? artifactUrl : null,
+    backup_apk_url: platform === "android" ? backupArtifactUrl : null,
+    sha256: platform === "android" ? artifactSha256 : null,
+    file_size_bytes: platform === "android" ? artifactSizeBytes : null,
     release_notes: stringValue(body.release_notes, 3000),
     is_mandatory: platform === "android" && Boolean(body.is_mandatory),
     active: body.active !== false,
@@ -1143,7 +1163,7 @@ async function upsertVersion(admin: ReturnType<typeof createClient>, body: Json)
   return { ok: true };
 }
 
-async function upsertConfig(admin: ReturnType<typeof createClient>, body: Json) {
+async function upsertConfig(admin: SupabaseClient, body: Json) {
   const key = stringValue(body.key, 80);
   if (!/^[a-z][a-z0-9_:-]{1,79}$/.test(key)) throw new Error("Invalid config key");
   const value = body.value;
@@ -1160,7 +1180,7 @@ async function upsertConfig(admin: ReturnType<typeof createClient>, body: Json) 
   return { ok: true };
 }
 
-async function deleteConfig(admin: ReturnType<typeof createClient>, body: Json) {
+async function deleteConfig(admin: SupabaseClient, body: Json) {
   const key = stringValue(body.key, 80);
   if (!key) throw new Error("Missing config key");
   const { error } = await admin.from("app_config").delete().eq("key", key);
@@ -1267,7 +1287,35 @@ function optionalPositiveInt(value: unknown, field: string): number | null {
 
 function platformValue(value: unknown): string {
   const raw = stringValue(value, 40);
-  return raw === "mini_program" ? "mini_program" : "android";
+  if (raw === "mini_program" || raw === "wechat_mini") return "wechat_mini";
+  if (raw === "ios") return "ios";
+  if (!raw || raw === "android") return "android";
+  throw new Error("platform must be android, ios, or wechat_mini");
+}
+
+function releaseStageValue(value: unknown): string {
+  const raw = stringValue(value, 40) || "production";
+  if (["candidate", "development", "review", "production", "retired"].includes(raw)) return raw;
+  throw new Error("Invalid release_stage");
+}
+
+function artifactKindValue(value: unknown, platform: string, hasUrl: boolean): string {
+  const raw = stringValue(value, 40);
+  const fallback = platform === "android"
+    ? "apk"
+    : platform === "ios" && hasUrl
+    ? "app_store"
+    : platform === "wechat_mini"
+    ? "wechat_build"
+    : "none";
+  const kind = raw || fallback;
+  const allowed = platform === "android"
+    ? ["apk"]
+    : platform === "ios"
+    ? ["app_store", "none"]
+    : ["wechat_build", "none"];
+  if (!allowed.includes(kind)) throw new Error(`Invalid artifact_kind for ${platform}`);
+  return kind;
 }
 
 function messageTargetValue(value: unknown): string {
@@ -1283,9 +1331,9 @@ function urlValue(value: unknown, field: string): string {
   return raw;
 }
 
-function optionalUrlValue(value: unknown): string | null {
+function optionalUrlValue(value: unknown, field = "url"): string | null {
   const raw = stringValue(value, 600);
-  return raw ? urlValue(raw, "backup_apk_url") : null;
+  return raw ? urlValue(raw, field) : null;
 }
 
 function sha256Value(value: unknown): string {

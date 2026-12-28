@@ -1,12 +1,24 @@
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import "@supabase/functions-js/edge-runtime.d.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "Retry-After",
 };
 
 type Json = Record<string, unknown>;
+
+class HttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly code: string,
+    public readonly retryAfter = 0,
+  ) {
+    super(message);
+  }
+}
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "") ?? "";
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -24,27 +36,40 @@ Deno.serve(async (req) => {
   try {
     const body = await safeJson(req);
     const action = String(body.action ?? "");
-    if (action === "login") return await login(body);
+    if (action === "login") return await login(req, body);
     if (action === "push") return await pushSnapshot(req, body);
     if (action === "pull") return await pullSnapshot(req);
+    if (action === "logout") return await logout(req, body);
+    if (action === "account.delete" || action === "delete-account") return await deleteMiniAccount(req, body);
     if (action === "messages.list") return await listMessages();
     if (action === "feedback.submit") return await submitFeedback(req, body);
     if (action === "feedback.replies") return await listFeedbackReplies(req);
     if (action === "email.requestCode") return await requestEmailCode(req, body);
     if (action === "email.verifyCode") return await verifyEmailCode(req, body);
     if (action === "phone.bind") return await bindPhone(req, body);
-    if (action === "avatar.check") return await checkAvatarImage(body);
+    if (action === "avatar.check") return await checkAvatarImage(req, body);
     if (action === "birthday.sendDue") return await sendDueBirthdayGreetings(req, body);
     return json({ error: "未知操作" }, 400);
   } catch (error) {
-    return json({ error: friendlyError(error) }, 500);
+    if (error instanceof HttpError) {
+      const headers: Record<string, string> = error.retryAfter > 0
+        ? { "Retry-After": String(error.retryAfter) }
+        : {};
+      return json(
+        { ok: false, error: error.code, message: error.message, retryAfter: error.retryAfter || undefined },
+        error.status,
+        headers,
+      );
+    }
+    return json({ ok: false, error: "INTERNAL_ERROR", message: friendlyError(error) }, 500);
   }
 });
 
-async function login(body: Json): Promise<Response> {
+async function login(req: Request, body: Json): Promise<Response> {
   assertConfigured();
   const code = String(body.code ?? "").trim();
   if (!code) return json({ error: "缺少微信登录 code" }, 400);
+  await enforceRateLimit(req, "mini.login.ip", clientAddress(req), 20, 10 * 60);
 
   const session = await codeToSession(code);
   if (!session.openid) return json({ error: "微信登录失败：未返回 openid" }, 502);
@@ -62,51 +87,171 @@ async function login(body: Json): Promise<Response> {
     Prefer: "resolution=merge-duplicates,return=representation",
   }).then((rows) => rows[0]);
   const accountNo = accountNoValue(user.account_no) || await assignMiniAccountNo(user.id);
+  const snapshot = await loadSnapshot(String(user.id));
 
   const token = randomToken();
   const tokenHash = await sha256(token);
   const expiresAt = now + 1000 * 60 * 60 * 24 * 30;
+  await rest(
+    "DELETE",
+    `/rest/v1/mini_sessions?user_id=eq.${encodeURIComponent(String(user.id))}&expires_at=lt.${now}`,
+    undefined,
+    { Prefer: "return=minimal" },
+  );
   await rest("POST", "/rest/v1/mini_sessions", [{
     user_id: user.id,
     token_hash: tokenHash,
     expires_at: expiresAt,
     created_at: now,
     last_used_at: now,
+    observed_snapshot_revision: numberValue(snapshot?.revision),
   }], { Prefer: "return=minimal" });
 
-  const snapshot = await loadSnapshot(String(user.id));
+  await auditBestEffort(req, "mini.login", "mini_user", String(user.id), "success", {
+    hasSnapshot: Boolean(snapshot),
+  });
   return json({
     token,
     userId: user.id,
     accountNo,
     expiresAt,
     ledger: snapshot?.payload ?? null,
+    revision: numberValue(snapshot?.revision),
+    updatedAt: snapshot?.updated_at ?? null,
   });
 }
 
 async function pushSnapshot(req: Request, body: Json): Promise<Response> {
   const session = await requireMiniSession(req);
   const payload = body.payload;
-  if (!payload || typeof payload !== "object") return json({ error: "缺少账本数据" }, 400);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return json({ error: "账本数据必须是 JSON 对象" }, 400);
+  }
   const raw = JSON.stringify(payload);
   if (raw.length > 512 * 1024) return json({ error: "账本数据过大，请先导出备份后再同步" }, 413);
 
-  const now = Date.now();
-  await rest("POST", "/rest/v1/mini_ledger_snapshots?on_conflict=user_id&select=updated_at", [{
-    user_id: session.user_id,
-    payload,
-    updated_at: now,
-  }], {
-    Prefer: "resolution=merge-duplicates,return=representation",
+  const hasExpectedRevision = Object.prototype.hasOwnProperty.call(body, "expectedRevision");
+  const sessionRevision = session.observed_snapshot_revision === null
+      || session.observed_snapshot_revision === undefined
+    ? null
+    : revisionValue(session.observed_snapshot_revision);
+  const expectedRevision = hasExpectedRevision ? revisionValue(body.expectedRevision) : sessionRevision;
+  if (hasExpectedRevision && expectedRevision === null) {
+    return json({ ok: false, error: "INVALID_REVISION", message: "expectedRevision 必须是非负整数" }, 400);
+  }
+
+  const rows = await rest("POST", "/rest/v1/rpc/mini_snapshot_push", {
+    p_user_id: session.user_id,
+    p_payload: payload,
+    p_expected_revision: expectedRevision,
+    p_session_id: session.id,
+  }, { Prefer: "return=representation" });
+  const result = rows[0] ?? {};
+  const revision = numberValue(result.current_revision);
+  const updatedAt = nullableNumberValue(result.current_updated_at);
+  if (result.applied !== true) {
+    return json({
+      ok: false,
+      error: "SYNC_CONFLICT",
+      message: "云端账本已被其他设备更新，请先合并最新数据",
+      revision,
+      updatedAt,
+      ledger: result.current_payload ?? null,
+    }, 409);
+  }
+
+  let profileWarning: string | null = null;
+  try {
+    await updateMiniUserProfile(session.user_id, payload, updatedAt ?? Date.now(), clientInfoValue(body.client));
+  } catch (error) {
+    // The ledger snapshot is the source of truth. A derived profile projection
+    // failure must not make a successful snapshot write look failed to clients.
+    profileWarning = friendlyError(error);
+    console.error("mini profile projection failed", profileWarning);
+  }
+  return json({
+    ok: true,
+    revision,
+    updatedAt,
+    warning: profileWarning ? "PROFILE_PROJECTION_DELAYED" : undefined,
   });
-  await updateMiniUserProfile(session.user_id, payload, now, clientInfoValue(body.client));
-  return json({ ok: true, updatedAt: now });
 }
 
 async function pullSnapshot(req: Request): Promise<Response> {
   const session = await requireMiniSession(req);
   const snapshot = await loadSnapshot(String(session.user_id));
-  return json({ ok: true, ledger: snapshot?.payload ?? null, updatedAt: snapshot?.updated_at ?? null });
+  const revision = numberValue(snapshot?.revision);
+  await rest(
+    "PATCH",
+    `/rest/v1/mini_sessions?id=eq.${encodeURIComponent(String(session.id))}&user_id=eq.${encodeURIComponent(String(session.user_id))}`,
+    { observed_snapshot_revision: revision, last_used_at: Date.now() },
+    { Prefer: "return=minimal" },
+  );
+  return json({
+    ok: true,
+    ledger: snapshot?.payload ?? null,
+    revision,
+    updatedAt: snapshot?.updated_at ?? null,
+  });
+}
+
+async function logout(req: Request, body: Json): Promise<Response> {
+  const session = await requireMiniSession(req);
+  const allSessions = body.allSessions === true;
+  const path = allSessions
+    ? `/rest/v1/mini_sessions?user_id=eq.${encodeURIComponent(String(session.user_id))}&select=id`
+    : `/rest/v1/mini_sessions?token_hash=eq.${encodeURIComponent(String(session.token_hash))}&select=id`;
+  const deleted = await rest("DELETE", path, undefined, { Prefer: "return=representation" });
+  await auditBestEffort(req, "mini.logout", "mini_user", String(session.user_id), "success", {
+    allSessions,
+    revoked: deleted.length,
+  });
+  return json({ ok: true, revoked: deleted.length });
+}
+
+async function deleteMiniAccount(req: Request, body: Json): Promise<Response> {
+  const session = await requireMiniSession(req);
+  await enforceRateLimit(req, "mini.account.delete", `user:${String(session.user_id)}`, 3, 24 * 60 * 60);
+  const code = stringValue(body.code, 256);
+  const confirmation = stringValue(body.confirm, 20);
+  if (!code || confirmation !== "DELETE") {
+    return json({
+      ok: false,
+      error: "CONFIRMATION_REQUIRED",
+      message: "删除账号需要新的微信登录凭证与明确确认",
+    }, 400);
+  }
+
+  const freshWechatSession = await codeToSession(code);
+  const users = await rest(
+    "GET",
+    `/rest/v1/mini_users?select=id,appid,openid,unionid&id=eq.${encodeURIComponent(String(session.user_id))}&limit=1`,
+  );
+  const user = users[0];
+  const sameOpenId = user
+    && String(user.appid ?? "") === wechatAppId
+    && String(user.openid ?? "") === String(freshWechatSession.openid ?? "");
+  const sameUnionId = user?.unionid
+    && freshWechatSession.unionid
+    && String(user.unionid) === String(freshWechatSession.unionid);
+  if (!user || (!sameOpenId && !sameUnionId)) {
+    await auditBestEffort(req, "mini.account.delete", "mini_user", String(session.user_id), "denied", {
+      reason: "fresh_wechat_identity_mismatch",
+    });
+    throw new HttpError(403, "微信身份复核失败，账号未删除", "IDENTITY_MISMATCH");
+  }
+
+  const rows = await rest("POST", "/rest/v1/rpc/delete_mini_account_data", {
+    p_user_id: session.user_id,
+  }, { Prefer: "return=representation" });
+  const result = rows[0] ?? {};
+  if (result.deleted !== true) {
+    throw new HttpError(404, "账号不存在或已删除", "ACCOUNT_NOT_FOUND");
+  }
+  await auditBestEffort(req, "mini.account.delete", "mini_user", String(session.user_id), "success", {
+    feedbackDeleted: numberValue(result.feedbackDeleted),
+  });
+  return json({ ok: true, deleted: true });
 }
 
 async function listMessages(): Promise<Response> {
@@ -136,6 +281,16 @@ async function submitFeedback(req: Request, body: Json): Promise<Response> {
   if (content.length < 5) return json({ error: "反馈内容至少 5 个字" }, 400);
 
   const session = await optionalMiniSession(req);
+  const rateKey = session
+    ? `user:${String(session.user_id)}`
+    : `ip:${clientAddress(req)}`;
+  await enforceRateLimit(
+    req,
+    session ? "mini.feedback.user" : "mini.feedback.anon",
+    rateKey,
+    session ? 8 : 3,
+    60 * 60,
+  );
   const now = Date.now();
   await rest("POST", "/rest/v1/mini_feedback", [{
     mini_user_id: session?.user_id ?? null,
@@ -178,21 +333,36 @@ async function requestEmailCode(req: Request, body: Json): Promise<Response> {
   const session = await requireMiniSession(req);
   const email = emailValue(body.email);
   if (!email) return json({ error: "请输入正确邮箱" }, 400);
+  await enforceRateLimit(req, "mini.email.request.user", `user:${String(session.user_id)}`, 3, 15 * 60);
+  await enforceRateLimit(req, "mini.email.request.address", `email:${email}`, 5, 60 * 60);
   const now = Date.now();
   const code = sixDigitCode();
   const codeHash = await emailCodeHash(email, code);
-  await rest("POST", "/rest/v1/mini_email_verifications", [{
+  const inserted = await rest("POST", "/rest/v1/mini_email_verifications?select=id", [{
     user_id: session.user_id,
     email,
     code_hash: codeHash,
     expires_at: now + 10 * 60 * 1000,
     created_at: now,
-  }], { Prefer: "return=minimal" });
-  await sendEmail(
-    email,
-    "绒绒记账邮箱验证码",
-    `<p>你的绒绒记账验证码是：</p><p style="font-size:28px;font-weight:700;letter-spacing:4px;">${code}</p><p>10 分钟内有效。如果不是你本人操作，可以忽略这封邮件。</p>`,
-  );
+  }], { Prefer: "return=representation" });
+  try {
+    await sendEmail(
+      email,
+      "绒绒记账邮箱验证码",
+      `<p>你的绒绒记账验证码是：</p><p style="font-size:28px;font-weight:700;letter-spacing:4px;">${code}</p><p>10 分钟内有效。如果不是你本人操作，可以忽略这封邮件。</p>`,
+    );
+  } catch (error) {
+    const verificationId = String(inserted[0]?.id ?? "");
+    if (verificationId) {
+      await rest(
+        "DELETE",
+        `/rest/v1/mini_email_verifications?id=eq.${encodeURIComponent(verificationId)}`,
+        undefined,
+        { Prefer: "return=minimal" },
+      ).catch(() => undefined);
+    }
+    throw error;
+  }
   return json({ ok: true, expiresAt: now + 10 * 60 * 1000 });
 }
 
@@ -201,27 +371,17 @@ async function verifyEmailCode(req: Request, body: Json): Promise<Response> {
   const email = emailValue(body.email);
   const code = String(body.code ?? "").replace(/\D/g, "").slice(0, 6);
   if (!email || code.length !== 6) return json({ error: "验证码不正确" }, 400);
-  const rows = await rest(
-    "GET",
-    `/rest/v1/mini_email_verifications?select=id,code_hash,expires_at,consumed_at&user_id=eq.${encodeURIComponent(String(session.user_id))}&email=eq.${encodeURIComponent(email)}&consumed_at=is.null&order=created_at.desc&limit=5`,
-  );
+  await enforceRateLimit(req, "mini.email.verify.user", `user:${String(session.user_id)}`, 10, 10 * 60);
+  await enforceRateLimit(req, "mini.email.verify.address", `email:${email}`, 12, 10 * 60);
   const codeHash = await emailCodeHash(email, code);
-  const now = Date.now();
-  const matched = rows.find((row) => row.code_hash === codeHash && numberValue(row.expires_at) >= now);
-  if (!matched) return json({ error: "验证码已过期或不正确" }, 400);
-  await rest(
-    "PATCH",
-    `/rest/v1/mini_email_verifications?id=eq.${encodeURIComponent(String(matched.id))}`,
-    { consumed_at: now },
-    { Prefer: "return=minimal" },
-  );
-  await rest(
-    "PATCH",
-    `/rest/v1/mini_users?id=eq.${encodeURIComponent(String(session.user_id))}`,
-    { email, email_verified_at: now, updated_at: now },
-    { Prefer: "return=minimal" },
-  );
-  return json({ ok: true, email, verifiedAt: now });
+  const rows = await rest("POST", "/rest/v1/rpc/verify_mini_email_code", {
+    p_user_id: session.user_id,
+    p_email: email,
+    p_code_hash: codeHash,
+  }, { Prefer: "return=representation" });
+  const result = rows[0] ?? {};
+  if (result.verified !== true) return json({ error: "验证码已过期或不正确" }, 400);
+  return json({ ok: true, email, verifiedAt: numberValue(result.verified_at) });
 }
 
 async function sendDueBirthdayGreetings(req: Request, body: Json): Promise<Response> {
@@ -281,13 +441,19 @@ async function codeToSession(code: string): Promise<Json> {
   const response = await fetch(url);
   const data = await response.json();
   if (!response.ok || data.errcode) {
-    throw new Error(`微信登录失败：${data.errmsg ?? response.status}`);
+    const errcode = Number(data.errcode ?? 0);
+    if ([40029, 40163, 45011].includes(errcode)) {
+      throw new HttpError(401, "微信登录凭证无效或已使用，请重新授权", "WECHAT_CODE_INVALID");
+    }
+    throw new HttpError(502, "微信登录服务暂时不可用", "WECHAT_UPSTREAM_ERROR");
   }
   return data;
 }
 
-async function checkAvatarImage(body: Json): Promise<Response> {
+async function checkAvatarImage(req: Request, body: Json): Promise<Response> {
   assertConfigured();
+  const session = await requireMiniSession(req);
+  await enforceRateLimit(req, "mini.avatar.check", `user:${String(session.user_id)}`, 10, 60 * 60);
   const imageBase64 = stringValue(body.imageBase64, 2_000_000).replace(/^data:image\/\w+;base64,/, "");
   const size = numberValue(body.size);
   const mimeType = avatarMimeType(body.mimeType);
@@ -351,22 +517,30 @@ async function requireMiniSession(req: Request): Promise<Json> {
   assertConfigured();
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  if (!token) throw new Error("请先微信登录");
+  if (!token) throw new HttpError(401, "请先微信登录", "AUTH_REQUIRED");
   const tokenHash = await sha256(token);
   const rows = await rest(
     "GET",
-    `/rest/v1/mini_sessions?select=user_id,expires_at&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`,
+    `/rest/v1/mini_sessions?select=id,user_id,expires_at,observed_snapshot_revision&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`,
   );
   const session = rows[0];
-  if (!session) throw new Error("登录已失效，请重新登录");
-  if (Number(session.expires_at) < Date.now()) throw new Error("登录已过期，请重新登录");
+  if (!session) throw new HttpError(401, "登录已失效，请重新登录", "SESSION_INVALID");
+  if (Number(session.expires_at) < Date.now()) {
+    await rest(
+      "DELETE",
+      `/rest/v1/mini_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,
+      undefined,
+      { Prefer: "return=minimal" },
+    ).catch(() => undefined);
+    throw new HttpError(401, "登录已过期，请重新登录", "SESSION_EXPIRED");
+  }
   await rest(
     "PATCH",
     `/rest/v1/mini_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,
     { last_used_at: Date.now() },
     { Prefer: "return=minimal" },
   );
-  return session;
+  return { ...session, token_hash: tokenHash };
 }
 
 async function optionalMiniSession(req: Request): Promise<Json | null> {
@@ -383,7 +557,7 @@ async function optionalMiniSession(req: Request): Promise<Json | null> {
 async function loadSnapshot(userId: string): Promise<Json | null> {
   const rows = await rest(
     "GET",
-    `/rest/v1/mini_ledger_snapshots?select=payload,updated_at&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
+    `/rest/v1/mini_ledger_snapshots?select=payload,revision,updated_at&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
   );
   return rows[0] ?? null;
 }
@@ -572,12 +746,89 @@ function clientInfoValue(value: unknown): Json {
 }
 
 function clientPatch(clientInfo: Json): Json {
-  return {
+  const patch: Json = {
     device_brand: stringValue(clientInfo.brand, 80) || null,
     device_model: stringValue(clientInfo.model, 120) || null,
     device_platform: stringValue(clientInfo.platform, 32) || null,
-    app_version: stringValue(clientInfo.version, 32) || null,
   };
+  // WeChat systemInfo.version is the WeChat client version, not this mini
+  // program's release. Older clients did not report appVersion, so preserving
+  // the last known value is more accurate than replacing it with WeChat's.
+  const appVersion = stringValue(clientInfo.appVersion ?? clientInfo.app_version, 32);
+  if (appVersion) patch.app_version = appVersion;
+  return patch;
+}
+
+async function enforceRateLimit(
+  req: Request,
+  scope: string,
+  subject: string,
+  maxRequests: number,
+  windowSeconds: number,
+): Promise<void> {
+  const secret = Deno.env.get("RATE_LIMIT_SECRET") || serviceRoleKey;
+  if (!secret) throw new Error("RATE_LIMIT_SECRET 未配置");
+  const keyHash = await sha256(`${scope}:${subject}:${secret}`);
+  const rows = await rest("POST", "/rest/v1/rpc/consume_edge_rate_limit", {
+    p_scope: scope,
+    p_key_hash: keyHash,
+    p_max_requests: maxRequests,
+    p_window_seconds: windowSeconds,
+  }, { Prefer: "return=representation" });
+  const result = rows[0] ?? {};
+  if (result.is_allowed === true) return;
+
+  const retryAfter = Math.max(1, numberValue(result.retry_after_seconds));
+  await auditBestEffort(req, "rate_limit.denied", "anonymous", null, "denied", {
+    scope,
+    retryAfter,
+  });
+  throw new HttpError(429, "请求过于频繁，请稍后再试", "RATE_LIMITED", retryAfter);
+}
+
+async function auditBestEffort(
+  req: Request,
+  eventType: string,
+  actorType: string,
+  subject: string | null,
+  outcome: string,
+  metadata: Json = {},
+): Promise<void> {
+  try {
+    const secret = Deno.env.get("AUDIT_HASH_SECRET") || Deno.env.get("RATE_LIMIT_SECRET") || serviceRoleKey;
+    const subjectRef = subject && secret ? await sha256(`audit:${subject}:${secret}`) : null;
+    await rest("POST", "/rest/v1/backend_audit_events", [{
+      event_type: eventType,
+      actor_type: actorType,
+      subject_ref: subjectRef,
+      outcome,
+      request_id: requestId(req),
+      metadata,
+      created_at: Date.now(),
+    }], { Prefer: "return=minimal" });
+  } catch (error) {
+    console.error("backend audit write failed", friendlyError(error));
+  }
+}
+
+function requestId(req: Request): string {
+  return stringValue(
+    req.headers.get("x-request-id")
+      ?? req.headers.get("sb-request-id")
+      ?? crypto.randomUUID(),
+    120,
+  );
+}
+
+function clientAddress(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return stringValue(
+    req.headers.get("cf-connecting-ip")
+      ?? req.headers.get("x-real-ip")
+      ?? forwarded
+      ?? "unknown",
+    120,
+  ) || "unknown";
 }
 
 async function rest(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<Json[]> {
@@ -614,10 +865,15 @@ async function safeJson(req: Request): Promise<Json> {
   return JSON.parse(text);
 }
 
-function json(payload: unknown, status = 200): Response {
+function json(payload: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { ...corsHeaders, "content-type": "application/json; charset=utf-8" },
+    headers: {
+      ...corsHeaders,
+      "content-type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...extraHeaders,
+    },
   });
 }
 
@@ -656,6 +912,17 @@ function avatarMimeType(value: unknown): string {
 function numberValue(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
+}
+
+function nullableNumberValue(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function revisionValue(value: unknown): number | null {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
 function base64ToBytes(value: string): Uint8Array {

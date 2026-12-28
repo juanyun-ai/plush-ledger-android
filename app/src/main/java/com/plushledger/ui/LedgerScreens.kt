@@ -44,10 +44,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -61,7 +63,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.DirectionsBoat
 import androidx.compose.material.icons.filled.Fastfood
@@ -70,7 +71,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.LocalGroceryStore
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Payments
@@ -305,7 +305,7 @@ fun HomeScreen(
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("最近记录", Icons.Default.ReceiptLong)
+                SectionTitle("最近记录", Icons.AutoMirrored.Filled.ReceiptLong)
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onBills) { Text("全部账单") }
             }
@@ -967,7 +967,7 @@ private fun BillDetailScreen(
     ) {
         item {
             Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = palette.ink) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = palette.ink) }
                 Text("账单详情", modifier = Modifier.weight(1f), color = palette.ink, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Row {
                     IconButton(onClick = { showEditor = true }) { Icon(Icons.Default.EditNote, contentDescription = "编辑账目", tint = palette.rose) }
@@ -1302,7 +1302,7 @@ fun RecordScreen(
         ) {
         item {
             Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = palette.ink) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = palette.ink) }
                 Box(Modifier.weight(1f).height(50.dp), contentAlignment = Alignment.Center) {
                     Text("记一笔", color = palette.ink, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
@@ -1500,7 +1500,7 @@ private fun SubcategorySelectionScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = Color(0xFF4D3B32), modifier = Modifier.size(28.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color(0xFF4D3B32), modifier = Modifier.size(28.dp))
             }
             Text(
                 "子分类选择",
@@ -2105,7 +2105,7 @@ fun BudgetManagementScreen(ledger: LedgerState, onBack: () -> Unit, onBudget: (S
 private fun ManagementHeader(title: String, onBack: () -> Unit) {
     val palette = LocalPlushPalette.current
     Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = palette.ink) }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = palette.ink) }
         Text(title, modifier = Modifier.weight(1f), color = palette.ink, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.size(48.dp))
     }
@@ -2459,7 +2459,13 @@ private fun ProfileSectionLine(title: String) {
 }
 
 @Composable
-private fun DonutChart(spend: List<CategorySpend>, compact: Boolean = false, selectedId: String? = null, modifier: Modifier = Modifier, onSelect: (CategorySpend) -> Unit = {}) {
+private fun DonutChart(
+    spend: List<CategorySpend>,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    selectedId: String? = null,
+    onSelect: (CategorySpend) -> Unit = {}
+) {
     val palette = LocalPlushPalette.current
     val rawTotal = spend.sumOf { it.amountMinor }
     val total = rawTotal.coerceAtLeast(1)
@@ -3007,7 +3013,7 @@ private fun categoryIcon(name: String?): androidx.compose.ui.graphics.vector.Ima
     "住房" -> Icons.Default.Home
     "娱乐" -> Icons.Default.Movie
     "医疗" -> Icons.Default.LocalHospital
-    "学习" -> Icons.Default.MenuBook
+    "学习" -> Icons.AutoMirrored.Filled.MenuBook
     "工资", "兼职" -> Icons.Default.Work
     "礼金", "人情", "生日礼物" -> Icons.Default.Redeem
     "退税退费" -> Icons.Default.Payments

@@ -38,8 +38,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Cake
@@ -61,10 +64,8 @@ import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Paid
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Style
@@ -74,7 +75,6 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
@@ -92,6 +92,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -221,7 +222,7 @@ fun InboxScreen(
                     minLines = 4
                 )
                 Spacer(Modifier.height(10.dp))
-                PlushButton("发送建议", Icons.Default.Send, Modifier.fillMaxWidth(), enabled = !busy && feedback.length >= 5) {
+                PlushButton("发送建议", Icons.AutoMirrored.Filled.Send, Modifier.fillMaxWidth(), enabled = !busy && feedback.length >= 5) {
                     onFeedback(feedback)
                     feedback = ""
                 }
@@ -482,7 +483,7 @@ private fun DiarySummaryCard(userId: String, quote: String, onChangeQuote: () ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.MenuBook, contentDescription = null, tint = palette.pink, modifier = Modifier.size(23.dp))
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = palette.pink, modifier = Modifier.size(23.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("绒绒日记", color = palette.ink, fontWeight = FontWeight.Black, fontSize = 19.sp)
                         Spacer(Modifier.width(8.dp))
@@ -655,7 +656,7 @@ private fun AboutScreen(
                 }
                 PlushButton(
                     "发送",
-                    Icons.Default.Send,
+                    Icons.AutoMirrored.Filled.Send,
                     Modifier.fillMaxWidth(),
                     enabled = !busy && feedback.trim().length >= 5,
                     color = palette.rose
@@ -1290,7 +1291,7 @@ private fun TinyPill(text: String, color: Color) {
 private fun ProfileTopBar(title: String, editing: Boolean, onBack: () -> Unit, onEdit: () -> Unit) {
     val palette = LocalPlushPalette.current
     Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = palette.ink) }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = palette.ink) }
         Text(
             title,
             modifier = Modifier.weight(1f),
@@ -1998,7 +1999,7 @@ private fun SettingsScreen(
     var reminderEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("ledger_reminder", true)) }
     var currency by rememberSaveable { mutableStateOf(prefs.getString("currency_unit", "人民币  ¥") ?: "人民币  ¥") }
     var downloadLine by rememberSaveable { mutableStateOf(prefs.getString("download_line", "国内优先") ?: "国内优先") }
-    var appFontScale by rememberSaveable { mutableStateOf(prefs.getFloat("app_font_scale", 1f)) }
+    var appFontScale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("app_font_scale", 1f)) }
     var deleteSeconds by remember { mutableIntStateOf(15) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
@@ -2132,7 +2133,7 @@ private fun SettingsScreen(
         }
         item {
             OutlinedButton(onClick = { showSignOut = true }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-                Icon(Icons.Default.Logout, contentDescription = null, tint = palette.rose)
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = palette.rose)
                 Spacer(Modifier.width(8.dp))
                 Text("退出登录", color = palette.rose, fontWeight = FontWeight.Bold)
             }
@@ -2415,7 +2416,7 @@ private fun MembershipScreen(state: UiState, onBack: () -> Unit) {
 private fun BackHeader(title: String, onBack: () -> Unit) {
     val palette = LocalPlushPalette.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "返回") }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
         Text(title, fontWeight = FontWeight.Black, fontSize = 22.sp, color = palette.ink)
     }
 }
