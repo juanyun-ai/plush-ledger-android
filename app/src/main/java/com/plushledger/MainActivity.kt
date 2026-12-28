@@ -604,16 +604,17 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
         return
     }
 
-    var mode by rememberSaveable { mutableStateOf("email") }
+    val configured = BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
+    var mode by rememberSaveable { mutableStateOf(if (configured) "email" else "local") }
     var emailLoginMode by rememberSaveable { mutableStateOf("password") }
     var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var otp by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var otp by remember { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
-    var phoneOtp by rememberSaveable { mutableStateOf("") }
+    var phoneOtp by remember { mutableStateOf("") }
     var phoneCountryCode by rememberSaveable { mutableStateOf("+86") }
     var localName by rememberSaveable { mutableStateOf("") }
-    var localPassword by rememberSaveable { mutableStateOf("") }
+    var localPassword by remember { mutableStateOf("") }
     var showAgreement by rememberSaveable { mutableStateOf(false) }
     var agreementRead by rememberSaveable { mutableStateOf(false) }
     var agreementChecked by rememberSaveable { mutableStateOf(false) }
@@ -670,7 +671,7 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
                 border = BorderStroke(1.dp, palette.border)
             ) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-                    AuthModeTabs(mode, BuildConfig.PHONE_AUTH_ENABLED) { selected ->
+                    if (configured) AuthModeTabs(mode, BuildConfig.PHONE_AUTH_ENABLED) { selected ->
                         mode = selected
                         viewModel.showAuthPage(AuthPage.LOGIN)
                     }
@@ -1060,8 +1061,8 @@ private fun AgreementDialog(onDismiss: () -> Unit, onAccepted: () -> Unit) {
 
 @Composable
 private fun PasswordSetupScreen(isRegistration: Boolean, busy: Boolean, onSave: (String, String) -> Unit) {
-    var password by rememberSaveable { mutableStateOf("") }
-    var confirmation by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
     val palette = LocalPlushPalette.current
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         PlushCard(Modifier.fillMaxWidth()) {
@@ -1078,7 +1079,7 @@ private fun PasswordSetupScreen(isRegistration: Boolean, busy: Boolean, onSave: 
 
 @Composable
 private fun LockScreen(biometricAvailable: Boolean, onUnlockPin: (String) -> Unit, onBiometric: () -> Unit) {
-    var pin by rememberSaveable { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.Center) {
         PlushCard(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
             Text("账本已锁定", fontWeight = FontWeight.Black, fontSize = 26.sp)

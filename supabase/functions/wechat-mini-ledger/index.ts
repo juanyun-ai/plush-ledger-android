@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
     const action = String(body.action ?? "");
     if (action === "login") return await login(req, body);
     if (action === "push") return await pushSnapshot(req, body);
-    if (action === "pull") return await pullSnapshot(req);
+    if (action === "pull") return await pullSnapshot(req, body);
     if (action === "logout") return await logout(req, body);
     if (action === "account.delete" || action === "delete-account") return await deleteMiniAccount(req, body);
     if (action === "messages.list") return await listMessages();
@@ -65,6 +65,19 @@ Deno.serve(async (req) => {
   }
 });
 
+// Pre-v2 clients truncate long diaries and store one monolithic local value.
+// Never send them a snapshot that cannot survive a read/write round trip.
+function requireCompatibleClient(snapshot: Json | null, client: Json) {
+  if (!snapshot?.payload || Number.parseInt(String(client.appVersion ?? "0"), 10) >= 2) return;
+  const ledger = snapshot.payload as Json;
+  const profile = (ledger.profile ?? {}) as Json;
+  const diary = (profile.diary ?? {}) as Json;
+  if ((Array.isArray(diary.entries) && diary.entries.length > 180) ||
+      new TextEncoder().encode(JSON.stringify(ledger)).byteLength > 512 * 1024) {
+    throw new HttpError(426, "请更新小程序后再同步，本机数据请先导出备份", "UPGRADE_REQUIRED");
+  }
+}
+
 async function login(req: Request, body: Json): Promise<Response> {
   assertConfigured();
   const code = String(body.code ?? "").trim();
@@ -88,6 +101,7 @@ async function login(req: Request, body: Json): Promise<Response> {
   }).then((rows) => rows[0]);
   const accountNo = accountNoValue(user.account_no) || await assignMiniAccountNo(user.id);
   const snapshot = await loadSnapshot(String(user.id));
+  requireCompatibleClient(snapshot, clientInfo);
 
   const token = randomToken();
   const tokenHash = await sha256(token);
@@ -168,6 +182,7 @@ async function pushSnapshot(req: Request, body: Json): Promise<Response> {
   const revision = numberValue(result.current_revision);
   const updatedAt = nullableNumberValue(result.current_updated_at);
   if (result.applied !== true) {
+    requireCompatibleClient({ payload: result.current_payload }, clientInfoValue(body.client));
     return json({
       ok: false,
       error: "SYNC_CONFLICT",
@@ -195,9 +210,10 @@ async function pushSnapshot(req: Request, body: Json): Promise<Response> {
   });
 }
 
-async function pullSnapshot(req: Request): Promise<Response> {
+async function pullSnapshot(req: Request, body: Json): Promise<Response> {
   const session = await requireMiniSession(req);
   const snapshot = await loadSnapshot(String(session.user_id));
+  requireCompatibleClient(snapshot, clientInfoValue(body.client));
   const revision = numberValue(snapshot?.revision);
   await rest(
     "PATCH",

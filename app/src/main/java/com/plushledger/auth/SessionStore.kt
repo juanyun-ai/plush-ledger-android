@@ -1,5 +1,8 @@
 package com.plushledger.auth
 
+import com.plushledger.sync.SupabaseClient
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.plushledger.security.PinHasher
 import com.plushledger.security.SecureStore
 
@@ -21,6 +24,7 @@ class SessionStore(private val secureStore: SecureStore) {
         secureStore.putBoolean("v2_defaults_applied", true)
     }
 
+    @Synchronized
     fun currentSession(): UserSession? {
         val userId = secureStore.getString("user_id") ?: return null
         return UserSession(
@@ -33,13 +37,38 @@ class SessionStore(private val secureStore: SecureStore) {
         )
     }
 
+    private val refreshLock = Mutex()
+
+    @Synchronized
     fun saveSession(session: UserSession) {
-        secureStore.putString("user_id", session.userId)
-        secureStore.putString("display_name", session.displayName)
-        secureStore.putString("access_token", session.accessToken)
-        secureStore.putString("refresh_token", session.refreshToken)
-        secureStore.putString("phone", session.phone)
-        secureStore.putString("email", session.email)
+        secureStore.putStrings(mapOf(
+            "user_id" to session.userId, "display_name" to session.displayName,
+            "access_token" to session.accessToken, "refresh_token" to session.refreshToken,
+            "phone" to session.phone, "email" to session.email
+        ))
+    }
+
+    @Synchronized
+    fun replaceIfCurrent(expected: UserSession, replacement: UserSession) {
+        val active = currentSession()
+        check(active != null && active.userId == expected.userId && replacement.userId == expected.userId &&
+            active.accessToken == expected.accessToken && active.refreshToken == expected.refreshToken) {
+            "登录已变化，请重试"
+        }
+        saveSession(replacement)
+    }
+
+    // Serialise rotating refresh tokens across profile, auth and sync requests.
+    suspend fun renew(previous: UserSession, client: SupabaseClient): String = refreshLock.withLock {
+        val current = currentSession() ?: error("请重新登录")
+        check(current.userId == previous.userId) { "账号已切换" }
+        if (current.accessToken != previous.accessToken) {
+            return@withLock current.accessToken ?: error("请重新登录")
+        }
+        val remote = client.refreshSession(current.refreshToken ?: error("登录已过期，请重新登录"))
+        check(remote.userId == current.userId) { "登录身份不一致" }
+        replaceIfCurrent(current, current.copy(accessToken = remote.accessToken, refreshToken = remote.refreshToken))
+        remote.accessToken
     }
 
     fun updateDisplayName(displayName: String) {
@@ -51,6 +80,7 @@ class SessionStore(private val secureStore: SecureStore) {
         secureStore.putString("phone", phone)
     }
 
+    @Synchronized
     fun clearSession() {
         secureStore.remove("user_id", "display_name", "access_token", "refresh_token", "phone", "email")
     }

@@ -15,6 +15,14 @@ class SecureStore(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("plush_secure_store", Context.MODE_PRIVATE)
     private val alias = "plush-ledger-master-key"
 
+    fun putStrings(values: Map<String, String?>) {
+        val editor = prefs.edit()
+        values.forEach { (key, value) ->
+            if (value == null) editor.remove(key) else editor.putString(key, encrypt(value))
+        }
+        editor.apply()
+    }
+
     fun putString(key: String, value: String?) {
         if (value == null) {
             prefs.edit().remove(key).apply()

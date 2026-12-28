@@ -388,20 +388,10 @@ class LedgerRepository(
         val session = sessionStore.currentSession() ?: error("登录状态已失效，请重新登录")
         val token = session.accessToken ?: error("本地模式不需要云端凭证")
         return runCatching { block(token) }.recoverCatching { error ->
-            val authExpired = error.message.orEmpty().let {
-                it.contains("401") || it.contains("403") || it.contains("exp", ignoreCase = true) ||
-                    it.contains("jwt", ignoreCase = true)
-            }
-            if (!authExpired) throw error
-            val refreshToken = session.refreshToken ?: error("登录已过期，请退出后重新登录")
-            val refreshed = supabaseClient.refreshSession(refreshToken)
-            val updated = session.copy(
-                userId = refreshed.userId,
-                accessToken = refreshed.accessToken,
-                refreshToken = refreshed.refreshToken
-            )
-            sessionStore.saveSession(updated)
-            block(refreshed.accessToken)
+            val reason = error.message.orEmpty()
+            if (!reason.contains("请求失败 401") && !reason.contains("jwt expired", ignoreCase = true) &&
+                !reason.contains("token is expired", ignoreCase = true)) throw error
+            block(sessionStore.renew(session, supabaseClient))
         }.getOrThrow()
     }
 
@@ -658,16 +648,7 @@ class LedgerRepository(
             syncWithToken(session.userId, token)
         }.recoverCatching { error ->
             if (!error.message.orEmpty().contains("401")) throw error
-            val refreshToken = session.refreshToken ?: throw error
-            val refreshed = supabaseClient.refreshSession(refreshToken)
-            sessionStore.saveSession(
-                session.copy(
-                    userId = refreshed.userId,
-                    accessToken = refreshed.accessToken,
-                    refreshToken = refreshed.refreshToken
-                )
-            )
-            syncWithToken(refreshed.userId, refreshed.accessToken)
+            syncWithToken(session.userId, sessionStore.renew(session, supabaseClient))
         }.getOrThrow()
     }
 
@@ -889,27 +870,32 @@ class LedgerRepository(
     suspend fun restoreFromCloud(token: String) {
         if (!supabaseClient.isConfigured) return
 
+        val owner = sessionStore.currentSession()?.takeIf { it.accessToken == token }?.userId ?: error("登录已变化")
         val profiles = supabaseClient.fetchRows("profiles", token).map { it.toProfile() }
+        check(profiles.all { it.id == owner }) { "恢复身份不一致" }
         dao.restoreProfiles(profiles)
 
         val books = supabaseClient.fetchRows("books", token).map { it.toBook() }
+        check(books.all { it.userId == owner }) { "恢复身份不一致" }
         dao.restoreBooks(books)
 
         val accounts = supabaseClient.fetchRows("accounts", token).map { it.toAccount() }
+        check(accounts.all { it.userId == owner }) { "恢复身份不一致" }
         dao.restoreAccounts(accounts)
 
         val categories = supabaseClient.fetchRows("categories", token).map { it.toCategory() }
+        check(categories.all { it.userId == owner }) { "恢复身份不一致" }
         dao.restoreCategories(categories)
 
         val transactions = supabaseClient.fetchRows("transactions", token).map { it.toTransaction() }
+        check(transactions.all { it.userId == owner }) { "恢复身份不一致" }
         dao.restoreTransactions(transactions)
 
         val budgets = supabaseClient.fetchRows("budgets", token).map { it.toBudget() }
+        check(budgets.all { it.userId == owner }) { "恢复身份不一致" }
         dao.restoreBudgets(budgets)
 
-        sessionStore.currentSession()?.userId?.let { userId ->
-            restoreDiaryEntries(userId, token)
-        }
+        if (sessionStore.currentSession()?.accessToken == token) restoreDiaryEntries(owner, token)
     }
 
     private suspend fun syncDiaryEntries(userId: String, token: String) {

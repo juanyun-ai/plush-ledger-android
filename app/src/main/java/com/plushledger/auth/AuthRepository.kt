@@ -60,7 +60,7 @@ class AuthRepository(
                 )
             }.getOrElse { AuthOutcome.Failed(it.toFriendlyAuthMessage("验证码发送失败")) }
         } else {
-            AuthOutcome.OtpSent("云端未配置，当前使用本地安全模式", "000000")
+            AuthOutcome.Failed("云端未配置，请选择本地账号")
         }
     }
 
@@ -97,16 +97,7 @@ class AuthRepository(
                 }
             }.getOrElse { AuthOutcome.Failed(it.toFriendlyAuthMessage("验证码验证失败")) }
         } else {
-            if (token.trim() != "000000") return AuthOutcome.Failed("本地模式验证码为 000000")
-            val userId = PinHasher.stableLocalUserId("${channel.name}:$cleaned")
-            val session = UserSession(
-                userId = userId,
-                displayName = maskIdentifier(cleaned),
-                phone = cleaned.takeIf { channel == AuthChannel.PHONE },
-                email = cleaned.takeIf { channel == AuthChannel.EMAIL }
-            )
-            sessionStore.saveSession(session)
-            AuthOutcome.SignedIn(session, "已进入本地安全账本")
+            AuthOutcome.Failed("云端未配置，请选择本地账号")
         }
     }
 
@@ -167,8 +158,10 @@ class AuthRepository(
             }
             val changed = if (channel == AuthChannel.EMAIL) identity.email == cleaned else identity.phone == cleaned
             check(changed) { if (channel == AuthChannel.EMAIL) "邮箱验证码尚未通过" else "手机号验证码尚未通过" }
-            val updated = session.copy(email = identity.email, phone = identity.phone)
-            sessionStore.saveSession(updated)
+            val active = sessionStore.currentSession() ?: error("请重新登录")
+            check(active.userId == session.userId) { "账号已切换" }
+            val updated = active.copy(email = identity.email, phone = identity.phone)
+            sessionStore.replaceIfCurrent(active, updated)
             AuthOutcome.SignedIn(updated, if (channel == AuthChannel.EMAIL) "邮箱换绑成功" else "手机号换绑成功")
         }.getOrElse { AuthOutcome.Failed(it.toFriendlyAuthMessage("换绑验证失败")) }
     }
@@ -195,7 +188,7 @@ class AuthRepository(
                 accessToken = signedIn.accessToken,
                 refreshToken = signedIn.refreshToken
             )
-            sessionStore.saveSession(updatedSession)
+            sessionStore.replaceIfCurrent(session, updatedSession)
             supabaseClient.updatePassword(signedIn.accessToken, password)
             AuthOutcome.SignedIn(updatedSession, "密码已修改")
         }.getOrElse { AuthOutcome.Failed(it.toFriendlyAuthMessage("密码修改失败")) }
@@ -224,15 +217,7 @@ class AuthRepository(
         val token = session.accessToken ?: error("本地模式不支持换绑")
         return runCatching { block(token) }.recoverCatching { error ->
             if (!error.isAuthExpired()) throw error
-            val refreshToken = session.refreshToken ?: error("登录已过期，请重新登录")
-            val refreshed = supabaseClient.refreshSession(refreshToken)
-            val updated = session.copy(
-                userId = refreshed.userId,
-                accessToken = refreshed.accessToken,
-                refreshToken = refreshed.refreshToken
-            )
-            sessionStore.saveSession(updated)
-            block(refreshed.accessToken)
+            block(sessionStore.renew(session, supabaseClient))
         }.getOrThrow()
     }
 
@@ -276,7 +261,7 @@ class AuthRepository(
 
     private fun Throwable.isAuthExpired(): Boolean {
         val raw = message.orEmpty()
-        return raw.contains("token is expired", ignoreCase = true) ||
+        return raw.contains("请求失败 401") || raw.contains("token is expired", ignoreCase = true) ||
             raw.contains("bad_jwt", ignoreCase = true) ||
             raw.contains("invalid jwt", ignoreCase = true) ||
             raw.contains("\"exp\" claim", ignoreCase = true)

@@ -1501,9 +1501,9 @@ private fun PasswordChangeDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String, String) -> Unit
 ) {
-    var current by rememberSaveable { mutableStateOf("") }
-    var next by rememberSaveable { mutableStateOf("") }
-    var confirm by rememberSaveable { mutableStateOf("") }
+    var current by remember { mutableStateOf("") }
+    var next by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("修改密码", fontWeight = FontWeight.Bold) },
@@ -1983,7 +1983,7 @@ private fun SettingsScreen(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("plush_user_settings", Context.MODE_PRIVATE) }
     val profile = state.ledger.profile
-    var pin by rememberSaveable { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
     var showSignOut by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var showReminder by rememberSaveable { mutableStateOf(false) }
@@ -2509,7 +2509,7 @@ private fun IdentityChangeDialog(
     onVerify: (String, String) -> Unit
 ) {
     var value by rememberSaveable(channel) { mutableStateOf("") }
-    var code by rememberSaveable(channel) { mutableStateOf("") }
+    var code by remember(channel) { mutableStateOf("") }
     var countryCode by rememberSaveable(channel) { mutableStateOf("+86") }
     val isEmail = channel == "email"
     val target = if (isEmail) value.trim() else "$countryCode${value.filter(Char::isDigit)}"
