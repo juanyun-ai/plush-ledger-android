@@ -63,6 +63,7 @@ data class UiState(
     val aiSuggestions: List<AiLedgerAnalysis> = emptyList(),
     val isAiAnalyzing: Boolean = false,
     val billImportPreview: ExternalBillPreview? = null,
+    val savingEntry: Boolean = false,
     val isBusy: Boolean = false
 )
 
@@ -318,14 +319,15 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         note: String,
         occurredDate: LocalDate
     ): Boolean {
+        if (state.value.savingEntry) return false
         val session = state.value.session
         if (session == null) {
             state.value = state.value.copy(message = "请先登录或进入本地模式")
             return false
         }
-        val amount = Money.parseToMinor(amountText)
+        val amount = Money.parseEntry(amountText)
         if (amount == null) {
-            state.value = state.value.copy(message = "金额需要大于 0")
+            state.value = state.value.copy(message = "请输入正数，最多两位小数")
             return false
         }
         if (type != "transfer" && categoryId == null) {
@@ -344,6 +346,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             state.value = state.value.copy(message = "请先添加账户")
             return false
         }
+        state.value = state.value.copy(savingEntry = true, message = null)
         viewModelScope.launch {
             runCatching {
                 ledger.ensureUserWorkspace(session.userId, session.displayName, session.phone, session.email)
@@ -355,13 +358,22 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     accountId = account,
                     toAccountId = toAccountId,
                     note = note,
-                    occurredAt = occurredDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    occurredAt = occurredDate.atTime(java.time.LocalTime.now()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 )
             }.onSuccess {
-                app.enqueueImmediateSync()
-                state.value = state.value.copy(message = "记账成功")
-            }.onFailure { error ->
-                state.value = state.value.copy(message = "保存失败：${error.message.orEmpty().take(60)}")
+                // A queued background sync is independent of the durable local write.
+                runCatching { app.enqueueImmediateSync() }
+                if (state.value.session?.userId != session.userId) return@launch
+                state.value = state.value.copy(savingEntry = false)
+                if (state.value.selectedTab == AppTab.RECORD) {
+                    if (!navigateBack()) selectTab(AppTab.HOME)
+                    if (state.value.selectedDate != occurredDate) selectStatsDate(occurredDate)
+                }
+                state.value = state.value.copy(message = "已记下这一笔")
+            }.onFailure {
+                if (state.value.session?.userId == session.userId) {
+                    state.value = state.value.copy(savingEntry = false, message = "未能保存，请检查存储空间后重试")
+                }
             }
         }
         return true
@@ -521,12 +533,15 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         occurredDate: LocalDate
     ) {
         val session = state.value.session ?: return
-        val amount = Money.parseToMinor(amountText)
+        val amount = Money.parseEntry(amountText)
         val account = accountId ?: state.value.ledger.accounts.firstOrNull()?.id
         if (amount == null || account == null) {
             state.value = state.value.copy(message = if (amount == null) "金额需要大于 0" else "请选择账户")
             return
         }
+        val originalTime = state.value.ledger.transactions.firstOrNull { it.id == id }?.let {
+            java.time.Instant.ofEpochMilli(it.occurredAt).atZone(ZoneId.systemDefault()).toLocalTime()
+        } ?: java.time.LocalTime.MIDNIGHT
         viewModelScope.launch {
             runCatching {
                 ledger.updateTransaction(
@@ -536,7 +551,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     categoryId = categoryId,
                     accountId = account,
                     note = note,
-                    occurredAt = occurredDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    occurredAt = occurredDate.atTime(originalTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 )
             }.onSuccess {
                 app.enqueueImmediateSync()

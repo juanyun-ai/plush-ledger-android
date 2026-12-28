@@ -1,6 +1,12 @@
 package com.plushledger
 
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -228,7 +234,7 @@ private fun PlushLedgerApp(
     StableVisualScale {
     PlushLedgerTheme(false, state.themeTone) {
         Surface(Modifier.fillMaxSize(), color = LocalPlushPalette.current.background) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 FabricBackdrop()
                 when {
                     state.session == null && !onboardingDone -> WelcomeScreen(
@@ -604,6 +610,9 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
         return
     }
 
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val smallWindow = screen.screenHeightDp < 675 || LocalDensity.current.fontScale > 1.18f
+    val artHeight = if (smallWindow) 78.dp else 132.dp
     val configured = BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
     var mode by rememberSaveable { mutableStateOf(if (configured) "email" else "local") }
     var emailLoginMode by rememberSaveable { mutableStateOf("password") }
@@ -625,17 +634,17 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
-        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 18.dp),
+        modifier = Modifier.widthIn(max = 500.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
+        contentPadding = PaddingValues(horizontal = if (smallWindow) 16.dp else 26.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.Center) {
                 Image(
                     painter = painterResource(R.drawable.mascot_action_wave),
                     contentDescription = "绒绒",
-                    modifier = Modifier.size(150.dp),
+                    modifier = Modifier.size(artHeight),
                     contentScale = ContentScale.Fit
                 )
                 Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFBD42), modifier = Modifier.align(Alignment.CenterStart).padding(start = 38.dp).size(18.dp))
@@ -648,24 +657,23 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
                 Image(
                     painter = painterResource(R.drawable.brand_wordmark),
                     contentDescription = "绒绒记账",
-                    modifier = Modifier.width(200.dp).height(54.dp),
+                    modifier = Modifier.width(if (smallWindow) 158.dp else 196.dp).height(if (smallWindow) 42.dp else 54.dp),
                     contentScale = ContentScale.Fit
                 )
                 Spacer(Modifier.width(7.dp))
                 Icon(Icons.Default.Favorite, contentDescription = null, tint = palette.rose, modifier = Modifier.size(12.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!smallWindow) Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFC85A), modifier = Modifier.size(11.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("温暖每一笔，记录每一天", color = Color(0xFFC79B6A), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("温暖每一笔，记录每一天", color = palette.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
                 Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFC85A), modifier = Modifier.size(11.dp))
             }
-            Spacer(Modifier.height(12.dp))
         }
         item {
             Surface(
-                modifier = Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(30.dp), spotColor = palette.rose.copy(alpha = 0.14f)),
+                modifier = Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(30.dp), spotColor = palette.rose.copy(alpha = 0.14f)),
                 shape = RoundedCornerShape(30.dp),
                 color = palette.surface,
                 border = BorderStroke(1.dp, palette.border)
@@ -675,7 +683,7 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
                         mode = selected
                         viewModel.showAuthPage(AuthPage.LOGIN)
                     }
-                    Spacer(Modifier.height(12.dp))
+                    if (configured) Spacer(Modifier.height(12.dp))
                     when (mode) {
                         "local" -> {
                             Text("本地账本", color = palette.ink, fontWeight = FontWeight.Black, fontSize = 20.sp)
@@ -684,11 +692,11 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
                             Spacer(Modifier.height(10.dp))
                             AuthTextField(localPassword, { localPassword = it.take(64) }, "密码", Icons.Default.Lock, password = true)
                             Spacer(Modifier.height(12.dp))
-                            AuthPrimaryButton("进入本地账本", Icons.Default.Lock, localName.isNotBlank() && localPassword.isNotBlank()) {
+                            AuthPrimaryButton("进入本地账本", Icons.Default.Lock, !state.isBusy && localName.isNotBlank() && localPassword.isNotBlank()) {
                                 viewModel.signInLocal(localName, localPassword)
                             }
                             Spacer(Modifier.height(10.dp))
-                            Text("本地模式无需注册，数据只保存在当前设备。如切换为邮箱登录，需自行 CSV 格式导出数据。", color = palette.muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                            Text("账本保存在本机。换设备或卸载前，请先导出备份。", color = palette.muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                         }
                         "phone" -> {
                             Text("手机号验证码登录", color = palette.ink, fontWeight = FontWeight.Black, fontSize = 20.sp)
@@ -715,7 +723,7 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
                             Spacer(Modifier.height(12.dp))
                             Surface(shape = RoundedCornerShape(16.dp), color = palette.surfaceAlt, border = BorderStroke(1.dp, palette.border)) {
                                 Text(
-                                    "手机号会通过 Supabase 短信验证码登录；如果收不到短信，请先在后台配置真实短信服务商。",
+                                    "请确认区号和手机号。收不到验证码时，也可以使用邮箱登录。",
                                     modifier = Modifier.padding(12.dp),
                                     color = palette.muted,
                                     fontSize = 12.sp,
@@ -853,13 +861,13 @@ private fun AuthTextField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.height(46.dp),
+        modifier = modifier.heightIn(min = 56.dp),
         singleLine = true,
-        placeholder = { Text(placeholder, color = palette.muted.copy(alpha = 0.72f)) },
+        placeholder = { Text(placeholder, color = palette.muted) },
         leadingIcon = { Icon(icon, contentDescription = null, tint = palette.muted) },
         shape = RoundedCornerShape(18.dp),
         visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardOptions = KeyboardOptions(keyboardType = if (password) androidx.compose.ui.text.input.KeyboardType.Password else keyboardType),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = palette.rose,
             unfocusedBorderColor = palette.border,
@@ -878,26 +886,7 @@ private fun AuthPrimaryButton(
     onClick: () -> Unit
 ) {
     val palette = LocalPlushPalette.current
-    val shape = RoundedCornerShape(26.dp)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .shadow(if (enabled) 10.dp else 0.dp, shape, spotColor = palette.rose.copy(alpha = 0.3f))
-            .clip(shape)
-            .background(
-                if (enabled) Brush.horizontalGradient(listOf(Color(0xFFFFBC2F), Color(0xFFFF7A21)))
-                else Brush.horizontalGradient(listOf(palette.border, palette.border))
-            )
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(text, color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp, maxLines = 1)
-        }
-    }
+    PlushButton(text, icon, modifier.fillMaxWidth(), enabled = enabled, color = palette.rose, onClick = onClick)
 }
 
 @Composable
@@ -939,7 +928,7 @@ private fun CountryCodeButton(value: String, modifier: Modifier = Modifier, onCh
     val palette = LocalPlushPalette.current
     OutlinedButton(
         onClick = { showPicker = true },
-        modifier = modifier.height(46.dp),
+        modifier = modifier.heightIn(min = 56.dp),
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, palette.border)
     ) {
@@ -1100,6 +1089,9 @@ private fun LedgerShell(
 ) {
     val state by viewModel.state
     val palette = LocalPlushPalette.current
+    val feedState = rememberLazyListState()
+    val entrance = remember(state.selectedTab) { Animatable(0f) }
+    LaunchedEffect(entrance) { entrance.animateTo(1f, androidx.compose.animation.core.tween(170)) }
     BackHandler(enabled = state.selectedTab != AppTab.HOME || viewModel.hasTabHistory()) {
         viewModel.navigateBack()
     }
@@ -1111,8 +1103,8 @@ private fun LedgerShell(
                     modifier = Modifier.navigationBarsPadding().fillMaxWidth(),
                     color = palette.surface,
                     shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-                    shadowElevation = 12.dp,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                    shadowElevation = 3.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border.copy(alpha = 0.5f))
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Row(
@@ -1132,20 +1124,23 @@ private fun LedgerShell(
                                 return@forEach
                             }
                             val selected = state.selectedTab == item.tab
-                            val selectedColor = if (item.tab == AppTab.MY) palette.pink else palette.rose
+                            val selection by animateColorAsState(
+                                if (selected) palette.surfaceAlt else palette.surface,
+                                androidx.compose.animation.core.tween(150), label = "navigation"
+                            )
                             Column(
                                 modifier = Modifier.weight(1f)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(if (selected) selectedColor.copy(alpha=0.15f) else androidx.compose.ui.graphics.Color.Transparent)
-                                    .clickable { viewModel.selectTab(item.tab) }
+                                    .background(selection)
+                                    .selectable(selected = selected, role = Role.Tab) { viewModel.selectTab(item.tab) }
                                     .padding(vertical = 5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
                                     item.icon,
-                                    contentDescription = item.label,
+                                    contentDescription = null,
                                     tint = if (selected) palette.ink else palette.muted,
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(23.dp)
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
@@ -1164,7 +1159,10 @@ private fun LedgerShell(
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+        Box(Modifier.widthIn(max = 680.dp).fillMaxSize().graphicsLayer {
+            alpha = 0.84f + 0.16f * entrance.value
+            translationY = (1f - entrance.value) * 6.dp.toPx()
+        }) {
             when (state.selectedTab) {
                 AppTab.HOME -> HomeScreen(
                     state.ledger,
@@ -1178,7 +1176,9 @@ private fun LedgerShell(
                     isAiAnalyzing = state.isAiAnalyzing,
                     onAnalyzeAi = viewModel::analyzeAiEntry,
                     onSaveAi = viewModel::saveAiSuggestions,
-                    onDismissAi = viewModel::clearAiSuggestion
+                    onDismissAi = viewModel::clearAiSuggestion,
+                    feedState = feedState,
+                    onUpdate = viewModel::updateTransaction
                 )
                 AppTab.BILLS -> BillsScreen(
                     ledger = state.ledger,

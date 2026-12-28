@@ -83,9 +83,9 @@ private val PinkPalette = PlushPalette(
     surface = Color(0xFFFFFFFF),
     surfaceAlt = Color(0xFFFFEEF4),
     ink = Color(0xFF4E3840),
-    muted = Color(0xFFA88D96),
+    muted = Color(0xFF806571),
     rose = Color(0xFFFF8DAE),
-    moss = Color(0xFF78C8A3),
+    moss = Color(0xFF28815E),
     blue = Color(0xFF8CB8EF),
     pink = Color(0xFFFF9EC0),
     lilac = Color(0xFFBCA0ED),
@@ -98,9 +98,9 @@ private val MonoPalette = PlushPalette(
     surface = Color(0xFFFFFFFF),
     surfaceAlt = Color(0xFFF2F0ED),
     ink = Color(0xFF34312F),
-    muted = Color(0xFF938B85),
+    muted = Color(0xFF756D66),
     rose = Color(0xFF4C4742),
-    moss = Color(0xFF7FA08F),
+    moss = Color(0xFF47775D),
     blue = Color(0xFF7B93AA),
     pink = Color(0xFFB8899B),
     lilac = Color(0xFF9690B2),
@@ -113,7 +113,7 @@ private val GreenPalette = PlushPalette(
     surface = Color(0xFFFFFFFF),
     surfaceAlt = Color(0xFFEEF8EC),
     ink = Color(0xFF33463B),
-    muted = Color(0xFF879B8D),
+    muted = Color(0xFF5A7665),
     rose = Color(0xFF79C98D),
     moss = Color(0xFF318568),
     blue = Color(0xFF83BFE7),
@@ -128,9 +128,9 @@ private val IceBluePalette = PlushPalette(
     surface = Color(0xFFFFFFFF),
     surfaceAlt = Color(0xFFEFF7FF),
     ink = Color(0xFF34404F),
-    muted = Color(0xFF8998AA),
+    muted = Color(0xFF5B7088),
     rose = Color(0xFF7BB6F3),
-    moss = Color(0xFF70C9B0),
+    moss = Color(0xFF257960),
     blue = Color(0xFF70A8F2),
     pink = Color(0xFFFF96B8),
     lilac = Color(0xFFA99EF1),
@@ -142,7 +142,7 @@ private val PurplePalette = PinkPalette.copy(
     background = Color(0xFFFDFBFF),
     surfaceAlt = Color(0xFFF4EEFF),
     ink = Color(0xFF473D55),
-    muted = Color(0xFF978BA5),
+    muted = Color(0xFF756283),
     rose = Color(0xFFA58AE8),
     border = Color(0xFFE7DCF4)
 )
@@ -159,7 +159,7 @@ private val BrownPalette = MonoPalette.copy(
     background = Color(0xFFFFFCF9),
     surfaceAlt = Color(0xFFF8EFE7),
     ink = Color(0xFF49372E),
-    muted = Color(0xFF96857A),
+    muted = Color(0xFF756357),
     rose = Color(0xFF9B6B4B),
     border = Color(0xFFE8D8CB)
 )
@@ -382,10 +382,10 @@ fun PlushCard(
 ) {
     val palette = LocalPlushPalette.current
     Card(
-        modifier = modifier.shadow(4.dp, RoundedCornerShape(22.dp), spotColor = palette.ink.copy(alpha = 0.06f)),
+        modifier = modifier.shadow(2.dp, RoundedCornerShape(22.dp), spotColor = palette.ink.copy(alpha = 0.05f)),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = palette.surface),
-        border = BorderStroke(1.dp, palette.border)
+        border = BorderStroke(1.dp, palette.border.copy(alpha = 0.48f))
     ) {
         Column(Modifier.padding(padding), content = content)
     }
@@ -431,7 +431,7 @@ fun SoftChip(
     ) {
         Text(
             text = text,
-            color = if (selected) Color.White else palette.ink,
+            color = if (!selected) palette.ink else if (palette.rose.luminance() > 0.38f) Color(0xFF39271F) else Color.White,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             fontWeight = FontWeight.SemiBold,
             maxLines = 1

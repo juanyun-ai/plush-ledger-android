@@ -153,7 +153,7 @@ class LedgerRepository(
         note: String,
         occurredAt: Long
     ) {
-        val book = dao.getDefaultBook(userId) ?: return
+        val book = dao.getDefaultBook(userId) ?: error("账本尚未准备好")
         val now = now()
         dao.upsertTransaction(
             TransactionEntity(
