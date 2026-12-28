@@ -1,5 +1,8 @@
 package com.plushledger.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -186,6 +189,10 @@ fun HomeScreen(
     val todayExpense = ledger.transactions.filter { it.type == "expense" && it.localDate() == selectedDate }.sumOf { it.amountMinor }
     val yesterdayExpense = ledger.transactions.filter { it.type == "expense" && it.localDate() == selectedDate.minusDays(1) }.sumOf { it.amountMinor }
     val dayDelta = kotlin.math.abs(todayExpense - yesterdayExpense)
+    val monthRecords = remember(ledger.transactions, month) { ledger.transactions.filter { YearMonth.from(it.localDate()) == month } }
+    val visibilityKey = "mask_" + plannerUserId
+    val prefs = remember { context.getSharedPreferences("plush_user_settings", android.content.Context.MODE_PRIVATE) }
+    var masked by rememberSaveable(visibilityKey) { mutableStateOf(prefs.getBoolean(visibilityKey, false)) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
@@ -194,7 +201,7 @@ fun HomeScreen(
         item {
             BrandHeader(
                 title = "绒绒记账",
-                subtitle = "早上好，今天也要好好记录呀～",
+                subtitle = "今天也记下一点生活",
                 trailing = month.format(DateTimeFormatter.ofPattern("yyyy年M月")),
                 onTrailingClick = { showCalendar = !showCalendar }
             )
@@ -208,74 +215,43 @@ fun HomeScreen(
             }
         }
         item {
-            PlushCard(padding = 14.dp) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryNumber("本月支出", ledger.summary.expenseMinor, palette.rose, Modifier.weight(1f))
-                    SummaryNumber("本月收入", ledger.summary.incomeMinor, palette.moss, Modifier.weight(1f))
-                    SummaryNumber("本月结余", ledger.summary.incomeMinor - ledger.summary.expenseMinor, palette.rose, Modifier.weight(1f))
+            val totals = ledger.summary
+            val expense = totals.expenseMinor
+            val income = totals.incomeMinor
+            WarmPanel(padding = 18.dp) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("月支出", color = palette.ink, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = {
+                            masked = !masked
+                            prefs.edit().putBoolean(visibilityKey,masked).apply()
+                        }) { Text(if (masked) "显示金额" else "隐藏金额", color = palette.muted, fontSize = 13.sp) }
+                    }
+                    MascotArt(86.dp, R.drawable.mascot_action_coin)
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceAround) {
-                    Image(
-                        painterResource(R.drawable.art_expense_wallet),
-                        contentDescription = null,
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Fit
+                val value = if (masked) "••••" else Money.formatCny(expense)
+                Text(value, color = palette.ink, fontWeight = FontWeight.Black,
+                    fontSize = if (value.length > 11) 24.sp else 34.sp)
+                Spacer(Modifier.height(14.dp))
+                MoneyPair("月收入", income, "月结余", income - expense, masked)
+                if (!masked && totals.budgetLimitMinor > 0) {
+                    val remaining = totals.budgetLimitMinor - expense
+                    Spacer(Modifier.height(18.dp))
+                    LinearProgressIndicator(
+                        progress = { (expense.toFloat() / totals.budgetLimitMinor).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                        color = if (remaining < 0) palette.coral else palette.rose, trackColor = palette.border
                     )
-                    Image(
-                        painterResource(R.drawable.art_income_wallet),
-                        contentDescription = null,
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Fit
-                    )
-                    Image(
-                        painterResource(R.drawable.mascot_action_coin),
-                        contentDescription = null,
-                        modifier = Modifier.size(68.dp),
-                        contentScale = ContentScale.Fit
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text((if (remaining < 0) "超出预算 " else "预算剩余 ") + Money.formatCny(kotlin.math.abs(remaining)),
+                        color = palette.ink, fontSize = 14.sp)
                 }
             }
         }
-        item {
-            PlushCard(padding = 10.dp) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(palette.rose.copy(alpha = 0.13f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = palette.rose)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("今日支出", color = palette.ink, fontWeight = FontWeight.Bold)
-                        Text(
-                            Money.formatCny(todayExpense),
-                            color = palette.ink,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                    Surface(shape = RoundedCornerShape(20.dp), color = palette.surfaceAlt) {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                if (todayExpense <= yesterdayExpense) "比昨天少花了" else "比昨天多花了",
-                                color = palette.ink,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
-                            Text(
-                                "${Money.formatCny(dayDelta)} ${if (todayExpense <= yesterdayExpense) "↓" else "↑"}",
-                                color = if (todayExpense <= yesterdayExpense) palette.moss else palette.rose,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 14.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    Image(painterResource(R.drawable.art_plant), contentDescription = null, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
-                }
+        if (!masked) item {
+            PlushCard(Modifier.fillMaxWidth(), padding = 14.dp) {
+                MoneyPair(if (selectedDate == LocalDate.now()) "今日支出" else selectedDate.format(DateTimeFormatter.ofPattern("M月d日"))+"支出",
+                    todayExpense, if (todayExpense <= yesterdayExpense) "比前一天少" else "比前一天多", dayDelta)
             }
         }
         item {
@@ -310,12 +286,12 @@ fun HomeScreen(
                 TextButton(onClick = onBills) { Text("全部账单") }
             }
         }
-        if (ledger.transactions.isEmpty()) item { EmptyPanel("还没有账目，记下今天的第一笔吧") }
+        if (monthRecords.isEmpty()) item { EmptyPanel("这个月还没有记录，点「记一笔」开始") }
         else item {
             PlushCard(padding = 10.dp) {
-                val recent = ledger.transactions.take(6)
+                val recent = monthRecords.take(6)
                 recent.forEachIndexed { index, record ->
-                    CompactTransactionRow(record, ledger.categories.associateBy { it.id }, onDelete)
+                    CompactTransactionRow(record, ledger.categories.associateBy { it.id }, onDelete, masked = masked)
                     if (index != recent.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border))
                 }
             }
@@ -904,41 +880,22 @@ fun BillsScreen(
         if (showCalendar) item { CalendarSelector(selectedDate, month, onMonth) { onDate(it); showCalendar = false } }
         item {
             WarmPanel(padding = 16.dp) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("本月支出", color = palette.muted, fontSize = 12.sp)
-                            Text(Money.formatCny(monthExpense), color = palette.ink, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("本月收入", color = palette.muted, fontSize = 12.sp)
-                            Text(Money.formatCny(monthIncome), color = palette.moss, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    MascotArt(92.dp, R.drawable.mascot_action_coin)
-                }
+                MoneyPair("月支出",monthExpense,"月收入",monthIncome)
             }
         }
         grouped.forEach { (date, dayRecords) ->
             item(key = "date-$date") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.fillMaxWidth()) {
                     Text(dayTitle(date), color = palette.ink, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "支出 ${Money.formatCny(dayRecords.filter { it.type == "expense" }.sumOf { it.amountMinor })}  收入 ${Money.formatCny(dayRecords.filter { it.type == "income" }.sumOf { it.amountMinor })}",
-                        color = palette.muted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val out = dayRecords.filter { it.type == "expense" }.sumOf { it.amountMinor }
+                    val incoming = dayRecords.filter { it.type == "income" }.sumOf { it.amountMinor }
+                    Text("支出 " + Money.formatCny(out) + "   收入 " + Money.formatCny(incoming),
+                        color = palette.muted, fontSize = 13.sp)
                 }
             }
-            item(key = "bill-group-$date") {
-                PlushCard(padding = 10.dp) {
-                    dayRecords.forEachIndexed { index, record ->
-                        CompactTransactionRow(record, categoryMap, onDelete) { selectedRecordId = record.id }
-                        if (index != dayRecords.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border))
-                    }
+            items(dayRecords, key = { "bill-" + it.id }) { record ->
+                PlushCard(Modifier.fillMaxWidth(), padding = 8.dp) {
+                    CompactTransactionRow(record, categoryMap, onDelete) { selectedRecordId = record.id }
                 }
             }
         }
@@ -1155,22 +1112,31 @@ private fun dayTitle(date: LocalDate): String {
 }
 
 @Composable
-private fun SummaryNumber(label: String, value: Long, color: Color, modifier: Modifier = Modifier) {
+private fun MoneyPair(left: String, first: Long, right: String, second: Long, masked: Boolean = false) {
     val palette = LocalPlushPalette.current
-    val amount = Money.formatCny(value)
-    val amountSize = when {
-        amount.length >= 12 -> 12.sp
-        amount.length >= 10 -> 14.sp
-        else -> 18.sp
-    }
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
-            Spacer(Modifier.width(6.dp))
-            Text(label, color = palette.muted, fontSize = 11.sp)
+    val a = if (masked) "••••" else Money.formatCny(first)
+    val b = if (masked) "••••" else Money.formatCny(second)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val longest = maxOf(a.length,b.length)
+        val stacked = maxWidth.value < (longest * 22 + 34) * LocalDensity.current.fontScale || LocalDensity.current.fontScale > 1.35f
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MoneyLabel(left,a,palette.ink)
+                MoneyLabel(right,b,if (second<0) palette.coral else palette.ink)
+            }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MoneyLabel(left,a,palette.ink,Modifier.weight(1f))
+            MoneyLabel(right,b,if (second<0) palette.coral else palette.ink,Modifier.weight(1f))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(amount, color = if (label.contains("结余")) palette.rose else palette.ink, fontWeight = FontWeight.Black, fontSize = amountSize, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun MoneyLabel(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, color = LocalPlushPalette.current.muted, fontSize = 13.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = 18.sp)
     }
 }
 
@@ -1294,10 +1260,10 @@ fun RecordScreen(
         return
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 122.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
         item {
@@ -1339,14 +1305,17 @@ fun RecordScreen(
                 BasicTextField(
                     value = amount,
                     onValueChange = { amount = it.filter { ch -> ch.isDigit() || ch == '.' }.take(12) },
-                    modifier = Modifier.fillMaxWidth().height(58.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min=58.dp),
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Black, color = palette.ink),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     decorationBox = { inner ->
                         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             Text("¥ ", fontSize = 24.sp, fontWeight = FontWeight.Black, color = palette.ink)
-                            if (amount.isBlank()) Text("0.00", fontSize = 34.sp, fontWeight = FontWeight.Black, color = palette.muted.copy(alpha = 0.45f)) else inner()
+                            Box(Modifier.weight(1f)) {
+                                if (amount.isBlank()) Text("0.00", fontSize = 34.sp, fontWeight = FontWeight.Black, color = palette.muted.copy(alpha = 0.65f))
+                                inner()
+                            }
                         }
                     }
                 )
@@ -1454,7 +1423,7 @@ fun RecordScreen(
         PlushButton(
             "保存记录",
             Icons.Default.EditNote,
-            Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 18.dp).fillMaxWidth()
+            Modifier.padding(horizontal = 20.dp, vertical = 10.dp).fillMaxWidth()
         ) {
             val accepted = onAdd(type, amount, categoryId, accountId, toAccountId, note, date)
             if (accepted) {
@@ -2352,35 +2321,11 @@ private fun StatsOverviewCard(metricPrefix: String, expense: Long, income: Long,
     val palette = LocalPlushPalette.current
     WarmPanel(padding = 18.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                StatsMetric("${metricPrefix}支出", expense, palette.coral, Modifier.weight(1f))
-                StatsMetric("${metricPrefix}收入", income, palette.moss, Modifier.weight(1f))
-                StatsMetric("结余", balance, palette.rose, Modifier.weight(1f))
-            }
-            Spacer(Modifier.width(4.dp))
-            MascotArt(60.dp, R.drawable.mascot_action_stats)
+            MoneyLabel(metricPrefix + "结余",Money.formatCny(balance),palette.ink,Modifier.weight(1f))
+            MascotArt(68.dp, R.drawable.mascot_action_stats)
         }
-    }
-}
-
-@Composable
-private fun StatsMetric(label: String, value: Long, color: Color, modifier: Modifier = Modifier) {
-    val palette = LocalPlushPalette.current
-    val text = Money.formatCny(value)
-    val size = when {
-        text.length >= 12 -> 10.sp
-        text.length >= 10 -> 11.sp
-        text.length >= 9 -> 13.sp
-        else -> 15.sp
-    }
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
-            Spacer(Modifier.width(6.dp))
-            Text(label, color = palette.muted, fontSize = 12.sp, maxLines = 1)
-        }
-        Spacer(Modifier.height(7.dp))
-        Text(text, color = if (label == "结余") palette.rose else palette.ink, fontWeight = FontWeight.Black, fontSize = size, maxLines = 1, softWrap = false)
+        Spacer(Modifier.height(12.dp))
+        MoneyPair(metricPrefix+"支出", expense, metricPrefix+"收入", income)
     }
 }
 
@@ -2876,6 +2821,7 @@ private fun CompactTransactionRow(
     record: TransactionEntity,
     categories: Map<String, CategoryEntity>,
     onDelete: (String) -> Unit,
+    masked: Boolean = false,
     onOpen: (() -> Unit)? = null
 ) {
     val palette = LocalPlushPalette.current
@@ -2901,15 +2847,16 @@ private fun CompactTransactionRow(
             )
         }
         Text(
-            when (record.type) {
+            if (masked) "••••" else when (record.type) {
                 "income" -> Money.formatCny(record.amountMinor, true)
                 "expense" -> "-${Money.formatCny(record.amountMinor)}"
                 else -> Money.formatCny(record.amountMinor)
             },
+            modifier = Modifier.widthIn(max=146.dp),
             color = if (record.type == "income") palette.moss else palette.ink,
             fontWeight = FontWeight.Black
         )
-        IconButton(onClick = { confirm = true }, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = { confirm = true }, modifier = Modifier.size(44.dp)) {
             Icon(Icons.Default.Delete, contentDescription = "删除账目", tint = palette.muted, modifier = Modifier.size(17.dp))
         }
     }

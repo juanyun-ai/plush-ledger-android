@@ -1,5 +1,14 @@
 package com.plushledger
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.imePadding
 import android.content.Context
 import android.os.Bundle
 import android.view.WindowManager
@@ -243,7 +252,7 @@ private fun PlushLedgerApp(
                 }
                 SnackbarHost(
                     hostState = snackbar,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 82.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(horizontal = 18.dp).padding(bottom = 84.dp),
                     snackbar = { data -> PlushSnackbar(data.visuals.message) }
                 )
                 state.availableUpdate?.takeUnless { downloadState.isActive }?.let { update ->
@@ -295,9 +304,9 @@ private fun StableVisualScale(content: @Composable () -> Unit) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val cappedFontScale = (density.fontScale.coerceAtMost(1.0f) * userScale).coerceIn(0.76f, 1.0f)
-    val stableDensity = remember(density.density, cappedFontScale) {
-        Density(density = density.density, fontScale = cappedFontScale)
+    val preferredScale = (density.fontScale * userScale.coerceIn(0.76f, 1.5f)).coerceAtLeast(0.76f)
+    val stableDensity = remember(density.density, preferredScale) {
+        Density(density = density.density, fontScale = preferredScale)
     }
     CompositionLocalProvider(LocalDensity provides stableDensity) {
         content()
@@ -519,22 +528,24 @@ private fun formatDownloadBytes(bytes: Long): String = when {
 @Composable
 private fun WelcomeScreen(onStart: () -> Unit, onPreview: () -> Unit) {
     val palette = LocalPlushPalette.current
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+    val compact = maxHeight < 640.dp || LocalDensity.current.fontScale > 1.2f
+    val artSize = if (compact) (maxHeight * 0.26f).coerceIn(86.dp,150.dp) else (maxHeight * 0.31f).coerceAtMost(260.dp)
     LazyColumn(
-        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 26.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp)
     ) {
-        item { Spacer(Modifier.height(12.dp)) }
         item {
-            Box(Modifier.fillMaxWidth().height(284.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(artSize), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Star, null, tint = Color(0xFFFFBE3D), modifier = Modifier.align(Alignment.TopStart).padding(start = 36.dp, top = 28.dp).size(32.dp))
                 Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF9D82), modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp, top = 20.dp).size(22.dp))
                 Icon(Icons.Default.Favorite, null, tint = palette.moss, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 26.dp, top = 62.dp).size(20.dp))
                 Image(
                     painter = painterResource(R.drawable.mascot_action_welcome),
                     contentDescription = "绒绒记账",
-                    modifier = Modifier.size(276.dp),
+                    modifier = Modifier.size(artSize),
                     contentScale = ContentScale.Fit
                 )
             }
@@ -543,14 +554,14 @@ private fun WelcomeScreen(onStart: () -> Unit, onPreview: () -> Unit) {
             Image(
                 painter = painterResource(R.drawable.brand_wordmark),
                 contentDescription = "绒绒记账",
-                modifier = Modifier.fillMaxWidth(0.76f).height(66.dp),
+                modifier = Modifier.fillMaxWidth(0.76f).height(if(compact) 42.dp else 58.dp),
                 contentScale = ContentScale.Fit
             )
         }
         item {
-            Text("♥ 温暖每一笔，记录每一天 ♥", color = Color(0xFFC18957), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("温暖每一笔，记录每一天", color = Color(0xFFC18957), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
-            Text("让每一次记录，都变得柔软而清晰", color = palette.muted, fontSize = 12.sp)
+            if (!compact) Text("先在本机记账，随时可以开启同步", color = palette.muted, fontSize = 12.sp)
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -560,17 +571,11 @@ private fun WelcomeScreen(onStart: () -> Unit, onPreview: () -> Unit) {
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(18.dp, 7.dp).clip(RoundedCornerShape(4.dp)).background(palette.rose))
-                Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(palette.border))
-                Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(palette.border))
-            }
-        }
-        item {
             PlushButton("开始使用", Icons.Default.EditNote, Modifier.fillMaxWidth(), color = Color(0xFFFFA126), onClick = onStart)
-            TextButton(onClick = onPreview, modifier = Modifier.fillMaxWidth()) { Text("先看看", color = palette.muted) }
+            TextButton(onClick = onPreview, modifier = Modifier.fillMaxWidth()) { Text("先看看演示账本", color = palette.muted) }
         }
     }
+}
 }
 
 @Composable
@@ -580,8 +585,8 @@ private fun WelcomeFeature(res: Int, label: String, modifier: Modifier = Modifie
         Image(
             painter = painterResource(res),
             contentDescription = label,
-            modifier = Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(20.dp)),
-            contentScale = ContentScale.Crop
+            modifier = Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(20.dp)),
+            contentScale = ContentScale.Fit
         )
         Spacer(Modifier.height(6.dp))
         Text(label, color = palette.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -619,7 +624,7 @@ private fun AuthScreen(state: com.plushledger.ui.UiState, viewModel: LedgerViewM
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1074,8 +1079,8 @@ private fun PasswordSetupScreen(isRegistration: Boolean, busy: Boolean, onSave: 
 @Composable
 private fun LockScreen(biometricAvailable: Boolean, onUnlockPin: (String) -> Unit, onBiometric: () -> Unit) {
     var pin by rememberSaveable { mutableStateOf("") }
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        PlushCard(Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.Center) {
+        PlushCard(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
             Text("账本已锁定", fontWeight = FontWeight.Black, fontSize = 26.sp)
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(12) }, label = { Text("PIN") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
@@ -1102,23 +1107,35 @@ private fun LedgerShell(
         bottomBar = {
             if (state.selectedTab != AppTab.RECORD) {
                 Surface(
-                    modifier = Modifier.navigationBarsPadding(),
+                    modifier = Modifier.navigationBarsPadding().fillMaxWidth(),
                     color = palette.surface,
                     shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
                     shadowElevation = 12.dp,
                     border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
                 ) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 18.dp, vertical = 6.dp),
+                        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         navItems.forEach { item ->
+                            if (item.tab == AppTab.RECORD) {
+                                Box(Modifier.weight(1f),contentAlignment = Alignment.Center) {
+                                    IconButton(onClick = { viewModel.selectTab(item.tab) },
+                                        modifier = Modifier.size(50.dp).clip(RoundedCornerShape(25.dp)).background(palette.rose)) {
+                                        Icon(Icons.Default.Add, contentDescription = item.label,
+                                            tint = if (palette.rose.luminance() > 0.38f) Color(0xFF39271F) else Color.White, modifier = Modifier.size(32.dp))
+                                    }
+                                }
+                                return@forEach
+                            }
                             val selected = state.selectedTab == item.tab
                             val selectedColor = if (item.tab == AppTab.MY) palette.pink else palette.rose
                             Column(
                                 modifier = Modifier.weight(1f)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(if (selected) selectedColor else androidx.compose.ui.graphics.Color.Transparent)
+                                    .background(if (selected) selectedColor.copy(alpha=0.15f) else androidx.compose.ui.graphics.Color.Transparent)
                                     .clickable { viewModel.selectTab(item.tab) }
                                     .padding(vertical = 5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -1126,13 +1143,13 @@ private fun LedgerShell(
                                 Icon(
                                     item.icon,
                                     contentDescription = item.label,
-                                    tint = if (selected) androidx.compose.ui.graphics.Color.White else palette.muted,
+                                    tint = if (selected) palette.ink else palette.muted,
                                     modifier = Modifier.size(26.dp)
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     item.label,
-                                    color = if (selected) androidx.compose.ui.graphics.Color.White else palette.muted,
+                                    color = if (selected) palette.ink else palette.muted,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
@@ -1140,11 +1157,13 @@ private fun LedgerShell(
                             }
                         }
                     }
+                    }
                 }
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
             when (state.selectedTab) {
                 AppTab.HOME -> HomeScreen(
                     state.ledger,
@@ -1184,6 +1203,7 @@ private fun LedgerShell(
                 AppTab.MY -> MyScreen(state, biometricAvailable, viewModel, downloadUpdate)
             }
         }
+        }
     }
 }
 
@@ -1192,6 +1212,7 @@ private data class NavItem(val tab: AppTab, val label: String, val icon: android
 private val navItems = listOf(
     NavItem(AppTab.HOME, "首页", Icons.Default.Home),
     NavItem(AppTab.BILLS, "账单", Icons.AutoMirrored.Filled.ReceiptLong),
+    NavItem(AppTab.RECORD, "记一笔", Icons.Default.Add),
     NavItem(AppTab.STATS, "统计", Icons.Default.PieChart),
     NavItem(AppTab.MY, "我的", Icons.Default.Person)
 )

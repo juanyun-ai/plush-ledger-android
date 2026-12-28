@@ -1,5 +1,7 @@
 package com.plushledger.ui
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -66,9 +68,9 @@ private val WarmPalette = PlushPalette(
     surface = Color(0xFFFFFFFF),
     surfaceAlt = Color(0xFFFFF5E8),
     ink = Color(0xFF4D3B32),
-    muted = Color(0xFFA4978E),
+    muted = Color(0xFF816E62),
     rose = Color(0xFFFFA126),
-    moss = Color(0xFF66C79A),
+    moss = Color(0xFF318568),
     blue = Color(0xFF79A9E8),
     pink = Color(0xFFF58BAE),
     lilac = Color(0xFFA28ADC),
@@ -113,7 +115,7 @@ private val GreenPalette = PlushPalette(
     ink = Color(0xFF33463B),
     muted = Color(0xFF879B8D),
     rose = Color(0xFF79C98D),
-    moss = Color(0xFF66C79A),
+    moss = Color(0xFF318568),
     blue = Color(0xFF83BFE7),
     pink = Color(0xFFF59AB4),
     lilac = Color(0xFFA79AE6),
@@ -380,8 +382,8 @@ fun PlushCard(
 ) {
     val palette = LocalPlushPalette.current
     Card(
-        modifier = modifier.shadow(8.dp, RoundedCornerShape(18.dp), spotColor = palette.ink.copy(alpha = 0.08f)),
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.shadow(4.dp, RoundedCornerShape(22.dp), spotColor = palette.ink.copy(alpha = 0.06f)),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = palette.surface),
         border = BorderStroke(1.dp, palette.border)
     ) {
@@ -401,13 +403,14 @@ fun PlushButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(50.dp).shadow(8.dp, RoundedCornerShape(22.dp), spotColor = color.copy(alpha = 0.24f)),
+        modifier = modifier.heightIn(min = 50.dp).shadow(8.dp, RoundedCornerShape(22.dp), spotColor = color.copy(alpha = 0.24f)),
         shape = RoundedCornerShape(22.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = if (color.luminance() > 0.38f) Color(0xFF39271F) else Color.White)
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
