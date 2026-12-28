@@ -747,13 +747,35 @@ class LedgerRepository(
     private suspend fun syncWithToken(userId: String, token: String): String {
         val results = mutableListOf<SyncTableResult>()
         val profiles = dao.dirtyProfiles(userId).map { it.sanitizedForCloud() }
-        results += syncTable("profiles", profiles, token, { it.id }).also { if (it.syncedIds.isNotEmpty()) dao.markProfilesSynced(it.syncedIds) }
-        results += syncTable("books", dao.dirtyBooks(userId), token, { it.id }).also { if (it.syncedIds.isNotEmpty()) dao.markBooksSynced(it.syncedIds) }
-        results += syncTable("accounts", dao.dirtyAccounts(userId), token, { it.id }).also { if (it.syncedIds.isNotEmpty()) dao.markAccountsSynced(it.syncedIds) }
+        results += syncTable("profiles", profiles, token, { it.id }).also { result ->
+            val accepted = result.syncedIds.toHashSet()
+            for (row in profiles) if (row.id in accepted) dao.markProfilesSynced(row.id, row.updatedAt)
+        }
+        val books = dao.dirtyBooks(userId)
+        results += syncTable("books", books, token, { it.id }).also { result ->
+            val accepted = result.syncedIds.toHashSet()
+            for (row in books) if (row.id in accepted) dao.markBooksSynced(row.id, row.updatedAt)
+        }
+        val accounts = dao.dirtyAccounts(userId)
+        results += syncTable("accounts", accounts, token, { it.id }).also { result ->
+            val accepted = result.syncedIds.toHashSet()
+            for (row in accounts) if (row.id in accepted) dao.markAccountsSynced(row.id, row.updatedAt)
+        }
         val categories = dao.dirtyCategories(userId).sortedBy { it.parentId != null }
-        results += syncTable("categories", categories, token, { it.id }, { it.kind in setOf("expense", "income") }).also { if (it.syncedIds.isNotEmpty()) dao.markCategoriesSynced(it.syncedIds) }
-        results += syncTable("transactions", dao.dirtyTransactions(userId), token, { it.id }, { it.amountMinor > 0 && it.type in setOf("expense", "income", "transfer") }).also { if (it.syncedIds.isNotEmpty()) dao.markTransactionsSynced(it.syncedIds) }
-        results += syncTable("budgets", dao.dirtyBudgets(userId), token, { it.id }, { it.limitMinor > 0 && it.month.matches(Regex("^\\d{4}-\\d{2}$")) }).also { if (it.syncedIds.isNotEmpty()) dao.markBudgetsSynced(it.syncedIds) }
+        results += syncTable("categories", categories, token, { it.id }, { it.kind in setOf("expense", "income") }).also { result ->
+            val accepted = result.syncedIds.toHashSet()
+            for (row in categories) if (row.id in accepted) dao.markCategoriesSynced(row.id, row.updatedAt)
+        }
+        val transactions = dao.dirtyTransactions(userId)
+        results += syncTable("transactions", transactions, token, { it.id }, { it.amountMinor > 0 && it.type in setOf("expense", "income", "transfer") }).also { result ->
+            val accepted = result.syncedIds.toHashSet()
+            for (row in transactions) if (row.id in accepted) dao.markTransactionsSynced(row.id, row.updatedAt)
+        }
+        val budgets = dao.dirtyBudgets(userId)
+        results += syncTable("budgets", budgets, token, { it.id }, { it.limitMinor > 0 && it.month.matches(Regex("^\\d{4}-\\d{2}$")) }).also { result ->
+            val accepted = result.syncedIds.toHashSet()
+            for (row in budgets) if (row.id in accepted) dao.markBudgetsSynced(row.id, row.updatedAt)
+        }
         syncDiaryEntries(userId, token)
         runCatching { supabaseClient.updateProfileClientInfo(token, userId) }
         restoreFromCloud(token)
@@ -846,7 +868,8 @@ class LedgerRepository(
 
     suspend fun deleteCloudAccount() {
         val session = sessionStore.currentSession() ?: return
-        session.accessToken?.let { supabaseClient.deleteAccount(it) }
+        check(!session.accessToken.isNullOrBlank()) { "请重新登录后再注销" }
+        withFreshAccessToken { supabaseClient.deleteAccount(it) }
         clearLocalUserData(session.userId)
         sessionStore.clearSession()
     }
@@ -858,34 +881,31 @@ class LedgerRepository(
         dao.deleteLocalAccounts(userId)
         dao.deleteLocalBooks(userId)
         dao.deleteLocalProfile(userId)
+        listOf("rongrong_diary_", "pet_rongrong_v3_", "ai_ledger_draft_", "life_planner_").forEach {
+            context.getSharedPreferences(it + userId, Context.MODE_PRIVATE).edit().clear().apply()
+        }
     }
 
     suspend fun restoreFromCloud(token: String) {
         if (!supabaseClient.isConfigured) return
 
         val profiles = supabaseClient.fetchRows("profiles", token).map { it.toProfile() }
-        profiles.forEach { dao.upsertProfile(it) }
-        profiles.map { it.id }.takeIf { it.isNotEmpty() }?.let { dao.markProfilesSynced(it) }
+        dao.restoreProfiles(profiles)
 
         val books = supabaseClient.fetchRows("books", token).map { it.toBook() }
-        books.forEach { dao.upsertBook(it) }
-        books.map { it.id }.takeIf { it.isNotEmpty() }?.let { dao.markBooksSynced(it) }
+        dao.restoreBooks(books)
 
         val accounts = supabaseClient.fetchRows("accounts", token).map { it.toAccount() }
-        dao.upsertAccounts(accounts)
-        accounts.map { it.id }.takeIf { it.isNotEmpty() }?.let { dao.markAccountsSynced(it) }
+        dao.restoreAccounts(accounts)
 
         val categories = supabaseClient.fetchRows("categories", token).map { it.toCategory() }
-        dao.upsertCategories(categories)
-        categories.map { it.id }.takeIf { it.isNotEmpty() }?.let { dao.markCategoriesSynced(it) }
+        dao.restoreCategories(categories)
 
         val transactions = supabaseClient.fetchRows("transactions", token).map { it.toTransaction() }
-        dao.upsertTransactions(transactions)
-        transactions.map { it.id }.takeIf { it.isNotEmpty() }?.let { dao.markTransactionsSynced(it) }
+        dao.restoreTransactions(transactions)
 
         val budgets = supabaseClient.fetchRows("budgets", token).map { it.toBudget() }
-        dao.upsertBudgets(budgets)
-        budgets.map { it.id }.takeIf { it.isNotEmpty() }?.let { dao.markBudgetsSynced(it) }
+        dao.restoreBudgets(budgets)
 
         sessionStore.currentSession()?.userId?.let { userId ->
             restoreDiaryEntries(userId, token)
@@ -953,7 +973,6 @@ class LedgerRepository(
             .map { (_, rows) -> rows.maxBy { it.optLong("updated_at", it.optLong("created_at", 0L)) } }
             .dedupeDiaryContentRows()
             .sortedWith(compareByDescending<JSONObject> { it.optString("date") }.thenByDescending { it.optLong("updated_at", 0L) })
-            .take(240)
 
     private fun saveLocalDiaryRows(userId: String, rows: List<JSONObject>) {
         val entries = JSONArray()

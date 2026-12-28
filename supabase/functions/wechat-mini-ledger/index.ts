@@ -61,7 +61,7 @@ Deno.serve(async (req) => {
         headers,
       );
     }
-    return json({ ok: false, error: "INTERNAL_ERROR", message: friendlyError(error) }, 500);
+    return json({ ok: false, error: "INTERNAL_ERROR", message: "服务暂不可用，请稍后重试" }, 500);
   }
 });
 
@@ -127,8 +127,26 @@ async function pushSnapshot(req: Request, body: Json): Promise<Response> {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return json({ error: "账本数据必须是 JSON 对象" }, 400);
   }
+  const ledger = payload as Json;
+  const rowsToCheck = ledger.transactions;
+  if (!Array.isArray(rowsToCheck) || !ledger.profile || typeof ledger.profile !== "object" ||
+      Array.isArray(ledger.profile) || !Array.isArray(ledger.accounts) || !Array.isArray(ledger.categories)) {
+    return json({ error: "INVALID_SNAPSHOT", message: "账本不完整，未写入" }, 400);
+  }
+  const ids = new Set<string>();
+  let total = 0;
+  for (const tx of rowsToCheck) {
+    if (!tx || typeof tx.id !== "string" || !tx.id || ids.has(tx.id) ||
+        !["income","expense"].includes(tx.type) || !Number.isSafeInteger(tx.amountMinor) || tx.amountMinor <= 0 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(tx.date)) {
+      return json({ error: "INVALID_RECORD", message: "请检查账单编号、日期和金额" }, 400);
+    }
+    total += tx.amountMinor;
+    if (!Number.isSafeInteger(total)) return json({ error: "INVALID_AMOUNT" }, 400);
+    ids.add(tx.id);
+  }
   const raw = JSON.stringify(payload);
-  if (raw.length > 512 * 1024) return json({ error: "账本数据过大，请先导出备份后再同步" }, 413);
+  if (new TextEncoder().encode(raw).byteLength > 2 * 1024 * 1024) return json({ error: "账本数据过大，请先导出备份后再同步" }, 413);
 
   const hasExpectedRevision = Object.prototype.hasOwnProperty.call(body, "expectedRevision");
   const sessionRevision = session.observed_snapshot_revision === null
@@ -167,7 +185,7 @@ async function pushSnapshot(req: Request, body: Json): Promise<Response> {
     // The ledger snapshot is the source of truth. A derived profile projection
     // failure must not make a successful snapshot write look failed to clients.
     profileWarning = friendlyError(error);
-    console.error("mini profile projection failed", profileWarning);
+    console.error("mini profile projection failed");
   }
   return json({
     ok: true,
@@ -806,8 +824,8 @@ async function auditBestEffort(
       metadata,
       created_at: Date.now(),
     }], { Prefer: "return=minimal" });
-  } catch (error) {
-    console.error("backend audit write failed", friendlyError(error));
+  } catch {
+    console.error("backend audit write failed");
   }
 }
 
@@ -844,6 +862,12 @@ async function rest(method: string, path: string, body?: unknown, extraHeaders: 
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
+  if (!response.ok && path === "/rest/v1/rpc/mini_snapshot_push") {
+    const code = (JSON.parse(text || "{}") as Json).code;
+    if (code === "28000") throw new HttpError(401, "请重新登录", "SESSION_INVALID");
+    if (code === "22001") throw new HttpError(413, "云端快照过大，请先导出本机备份", "SNAPSHOT_TOO_LARGE");
+    throw new HttpError(503, "无法写入账本，请稍后重试", "SNAPSHOT_UNAVAILABLE");
+  }
   if (!response.ok) throw new Error(`Supabase 请求失败 ${response.status}: ${text.slice(0, 160)}`);
   if (!text) return [];
   const data = JSON.parse(text);

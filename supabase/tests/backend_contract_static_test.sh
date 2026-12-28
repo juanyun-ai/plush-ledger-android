@@ -53,3 +53,8 @@ done
 
 bash -n "$ROOT_DIR/scripts/supabase_monthly_backup.sh"
 echo "backend contract static checks passed"
+
+SESSION_MIGRATION="$ROOT_DIR/supabase/migrations/20261228000100_mini_session_activity.sql"
+assert_contains "$SESSION_MIGRATION" "expires_at > v_now" "session expiry must be enforced inside CAS"
+assert_contains "$SESSION_MIGRATION" "security_invoker = true" "dashboard view must use caller permissions"
+assert_contains "$ROOT_DIR/supabase/functions/admin-console/index.ts" 'select\(admin, "mini_activity_projection"' "dashboard must not load full mini ledgers"

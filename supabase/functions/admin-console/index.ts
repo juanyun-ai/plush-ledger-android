@@ -128,7 +128,7 @@ async function loadAnalytics(admin: SupabaseClient, body: Json = {}) {
     select(admin, "profiles", "id,display_name,phone,email,currency,role,membership_tier,account_no,age,birth_date,gender,province,city,signature,device_brand,device_model,device_platform,device_last_seen_at,app_version,created_at,updated_at", "created_at", false, 1000),
     select(admin, "mini_users", "id,account_no,nickname,phone,email,email_verified_at,gender,birth_date,province,city,district,signature,birthday_wechat_enabled,birthday_email_enabled,device_brand,device_model,device_platform,app_version,last_seen_at,created_at,updated_at", "created_at", false, 1000),
     select(admin, "mini_sessions", "user_id,created_at,last_used_at", "last_used_at", false, 1000),
-    select(admin, "mini_ledger_snapshots", "user_id,payload,created_at,updated_at", "updated_at", false, 1000),
+    select(admin, "mini_activity_projection", "user_id,payload,created_at,updated_at", "updated_at", false, 1000),
     select(admin, "app_activity_events", "id,user_id,event_type,device_brand,device_model,device_platform,app_version,occurred_at,created_at", "occurred_at", false, 5000),
     select(admin, "transactions", "id,user_id,type,amount_minor,occurred_at,created_at,updated_at,deleted_at", "created_at", false, 2000),
     select(admin, "feedback", "id,user_id,status,source,created_at,updated_at", "created_at", false, 1000),
