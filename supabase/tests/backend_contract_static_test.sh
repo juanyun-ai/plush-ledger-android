@@ -9,7 +9,7 @@ assert_contains() {
   local file="$1"
   local pattern="$2"
   local label="$3"
-  if ! rg -q "$pattern" "$file"; then
+  if ! grep -Eq "$pattern" "$file"; then
     echo "FAIL: $label" >&2
     exit 1
   fi
@@ -24,7 +24,7 @@ assert_contains "$MIGRATION" "create or replace function public\\.verify_mini_em
 assert_contains "$MIGRATION" "alter table public\\.edge_rate_limits enable row level security" "rate-limit table must have RLS"
 assert_contains "$MIGRATION" "alter table public\\.backend_audit_events enable row level security" "audit table must have RLS"
 assert_contains "$MIGRATION" "grant execute on function public\\.mini_snapshot_push.*" "snapshot RPC needs an explicit grant"
-if rg -q "enable trigger publish_app_release_message_trigger" "$MIGRATION"; then
+if grep -Eq "enable trigger publish_app_release_message_trigger" "$MIGRATION"; then
   echo "FAIL: legacy release trigger must stay disabled throughout app_versions backfill" >&2
   exit 1
 fi
@@ -34,7 +34,7 @@ assert_contains "$MINI_FUNCTION" 'action === "logout"' "server-side logout actio
 assert_contains "$MINI_FUNCTION" 'action === "account\.delete"' "fresh-login deletion action missing"
 assert_contains "$MINI_FUNCTION" '"Retry-After"' "rate-limit response must include Retry-After"
 
-if rg -n 'jsr:@supabase/supabase-js@2"|jsr:@supabase/functions-js/edge-runtime' "$ROOT_DIR/supabase/functions"; then
+if grep -rEn --include='*.ts' 'jsr:@supabase/supabase-js@2"|jsr:@supabase/functions-js/edge-runtime' "$ROOT_DIR/supabase/functions"; then
   echo "FAIL: an unpinned Supabase JSR import remains" >&2
   exit 1
 fi
