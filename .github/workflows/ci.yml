@@ -41,11 +41,12 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Set up Deno
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: "2.8.1"
-          cache: true
+      - name: Install locked Deno runtime
+        working-directory: .github/deno
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/deno --version
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Validate management console
         run: |
