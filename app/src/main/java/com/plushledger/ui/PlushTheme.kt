@@ -403,7 +403,7 @@ fun PlushButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 50.dp).shadow(8.dp, RoundedCornerShape(22.dp), spotColor = color.copy(alpha = 0.24f)),
+        modifier = modifier.heightIn(min = 50.dp),
         shape = RoundedCornerShape(22.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = if (color.luminance() > 0.38f) Color(0xFF39271F) else Color.White)
@@ -427,7 +427,7 @@ fun SoftChip(
         shape = RoundedCornerShape(18.dp),
         color = if (selected) palette.rose else palette.surface,
         border = BorderStroke(1.dp, if (selected) palette.rose else palette.border),
-        shadowElevation = if (selected) 6.dp else 1.dp
+        shadowElevation = 0.dp
     ) {
         Text(
             text = text,
