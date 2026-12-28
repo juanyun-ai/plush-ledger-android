@@ -1,0 +1,31 @@
+name: 功能建议
+description: 提议一个有明确用户价值的改进
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决的问题
+      description: 先描述场景和困难，不必先指定技术方案。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 理想结果
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 主要平台
+      options:
+        - Android
+        - 后台 / 管理台
+        - 官网
+        - 多平台共用
+    validations:
+      required: true
+

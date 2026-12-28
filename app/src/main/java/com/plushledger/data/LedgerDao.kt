@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -128,21 +129,69 @@ interface LedgerDao {
     @Query("SELECT * FROM budgets WHERE user_id = :userId AND sync_state != :synced")
     suspend fun dirtyBudgets(userId: String, synced: String = SYNC_SYNCED): List<BudgetEntity>
 
-    @Query("UPDATE profiles SET sync_state = :synced WHERE id IN (:ids)")
-    suspend fun markProfilesSynced(ids: List<String>, synced: String = SYNC_SYNCED)
+    @Query("UPDATE profiles SET sync_state = :synced WHERE id = :id AND updated_at = :version")
+    suspend fun markProfilesSynced(id: String, version: Long, synced: String = SYNC_SYNCED)
 
-    @Query("UPDATE books SET sync_state = :synced WHERE id IN (:ids)")
-    suspend fun markBooksSynced(ids: List<String>, synced: String = SYNC_SYNCED)
+    @Query("SELECT EXISTS(SELECT 1 FROM profiles WHERE id = :id AND (sync_state != :synced OR updated_at > :version))")
+    suspend fun protectProfiles(id: String, version: Long, synced: String = SYNC_SYNCED): Boolean
 
-    @Query("UPDATE accounts SET sync_state = :synced WHERE id IN (:ids)")
-    suspend fun markAccountsSynced(ids: List<String>, synced: String = SYNC_SYNCED)
+    @Transaction
+    suspend fun restoreProfiles(rows: List<ProfileEntity>) {
+        for (row in rows) if (!protectProfiles(row.id, row.updatedAt)) upsertProfile(row)
+    }
 
-    @Query("UPDATE categories SET sync_state = :synced WHERE id IN (:ids)")
-    suspend fun markCategoriesSynced(ids: List<String>, synced: String = SYNC_SYNCED)
+    @Query("UPDATE books SET sync_state = :synced WHERE id = :id AND updated_at = :version")
+    suspend fun markBooksSynced(id: String, version: Long, synced: String = SYNC_SYNCED)
 
-    @Query("UPDATE transactions SET sync_state = :synced WHERE id IN (:ids)")
-    suspend fun markTransactionsSynced(ids: List<String>, synced: String = SYNC_SYNCED)
+    @Query("SELECT EXISTS(SELECT 1 FROM books WHERE id = :id AND (user_id != :owner OR sync_state != :synced OR updated_at > :version))")
+    suspend fun protectBooks(id: String, owner: String, version: Long, synced: String = SYNC_SYNCED): Boolean
 
-    @Query("UPDATE budgets SET sync_state = :synced WHERE id IN (:ids)")
-    suspend fun markBudgetsSynced(ids: List<String>, synced: String = SYNC_SYNCED)
+    @Transaction
+    suspend fun restoreBooks(rows: List<BookEntity>) {
+        for (row in rows) if (!protectBooks(row.id, row.userId, row.updatedAt)) upsertBook(row)
+    }
+
+    @Query("UPDATE accounts SET sync_state = :synced WHERE id = :id AND updated_at = :version")
+    suspend fun markAccountsSynced(id: String, version: Long, synced: String = SYNC_SYNCED)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM accounts WHERE id = :id AND (user_id != :owner OR sync_state != :synced OR updated_at > :version))")
+    suspend fun protectAccounts(id: String, owner: String, version: Long, synced: String = SYNC_SYNCED): Boolean
+
+    @Transaction
+    suspend fun restoreAccounts(rows: List<AccountEntity>) {
+        for (row in rows) if (!protectAccounts(row.id, row.userId, row.updatedAt)) upsertAccount(row)
+    }
+
+    @Query("UPDATE categories SET sync_state = :synced WHERE id = :id AND updated_at = :version")
+    suspend fun markCategoriesSynced(id: String, version: Long, synced: String = SYNC_SYNCED)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM categories WHERE id = :id AND (user_id != :owner OR sync_state != :synced OR updated_at > :version))")
+    suspend fun protectCategories(id: String, owner: String, version: Long, synced: String = SYNC_SYNCED): Boolean
+
+    @Transaction
+    suspend fun restoreCategories(rows: List<CategoryEntity>) {
+        for (row in rows) if (!protectCategories(row.id, row.userId, row.updatedAt)) upsertCategory(row)
+    }
+
+    @Query("UPDATE transactions SET sync_state = :synced WHERE id = :id AND updated_at = :version")
+    suspend fun markTransactionsSynced(id: String, version: Long, synced: String = SYNC_SYNCED)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE id = :id AND (user_id != :owner OR sync_state != :synced OR updated_at > :version))")
+    suspend fun protectTransactions(id: String, owner: String, version: Long, synced: String = SYNC_SYNCED): Boolean
+
+    @Transaction
+    suspend fun restoreTransactions(rows: List<TransactionEntity>) {
+        for (row in rows) if (!protectTransactions(row.id, row.userId, row.updatedAt)) upsertTransaction(row)
+    }
+
+    @Query("UPDATE budgets SET sync_state = :synced WHERE id = :id AND updated_at = :version")
+    suspend fun markBudgetsSynced(id: String, version: Long, synced: String = SYNC_SYNCED)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM budgets WHERE id = :id AND (user_id != :owner OR sync_state != :synced OR updated_at > :version))")
+    suspend fun protectBudgets(id: String, owner: String, version: Long, synced: String = SYNC_SYNCED): Boolean
+
+    @Transaction
+    suspend fun restoreBudgets(rows: List<BudgetEntity>) {
+        for (row in rows) if (!protectBudgets(row.id, row.userId, row.updatedAt)) upsertBudget(row)
+    }
 }

@@ -1,7 +1,10 @@
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import "@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "@supabase/supabase-js";
 
 type CategoryInput = { name?: unknown; type?: unknown; parent?: unknown };
+type UpstreamChatResponse = {
+  choices?: Array<{ message?: { content?: unknown } }>;
+};
 
 const jsonHeaders = { "Content-Type": "application/json; charset=utf-8" };
 
@@ -99,9 +102,10 @@ async function safeJson(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-async function safeUpstreamJson(response: Response): Promise<any> {
+async function safeUpstreamJson(response: Response): Promise<UpstreamChatResponse | null> {
   try {
-    return await response.json();
+    const value = await response.json();
+    return value && typeof value === "object" ? value as UpstreamChatResponse : null;
   } catch {
     return null;
   }

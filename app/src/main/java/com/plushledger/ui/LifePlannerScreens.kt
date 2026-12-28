@@ -23,8 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -293,7 +293,7 @@ fun GiftWishScreen(userId: String, onBack: () -> Unit) {
 @Composable private fun PlannerHeader(title: String, subtitle: String, onBack: () -> Unit) {
     val palette = LocalPlushPalette.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回", tint = palette.ink) }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = palette.ink) }
         Column(Modifier.weight(1f)) { Text(title, color = palette.ink, fontWeight = FontWeight.Black, fontSize = 28.sp); Text(subtitle, color = palette.muted, fontSize = 12.sp, maxLines = 2) }
         MascotArt(64.dp, R.drawable.mascot_action_wave)
     }

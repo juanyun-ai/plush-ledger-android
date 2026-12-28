@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The themed launcher tints this single layer. Cut out the face and clasp. -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M40,28 H68 Q78,28 78,38 V50 H71 A7,7 0,0 0,71,64 H78 V70 Q78,79 68,79 H40 Q32,79 32,71 V36 Q32,28 40,28 Z
+            M43,45 a3,3 0,1 0,6,0 a3,3 0,1 0,-6,0
+            M59,45 a3,3 0,1 0,6,0 a3,3 0,1 0,-6,0
+            M48,53 Q54,59 60,53 Q58,63 51,59 Q49,57 48,53 Z
+            M39,67 H71 V71 H39 Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4"
+        android:strokeLineCap="round" android:pathData="M29,41 H35 M29,52 H35 M29,63 H35 M71,57 H80" />
+</vector>

@@ -34,7 +34,6 @@ class DiaryStore(context: Context, private val userId: String) {
         val entry = DiaryEntry(date = date, text = text.trim(), mood = mood, status = status.trim())
         val updated = (listOf(entry) + load())
             .dedupeActiveEntries()
-            .take(180)
         save(updated)
         clearDraft(date)
         return updated
@@ -52,7 +51,6 @@ class DiaryStore(context: Context, private val userId: String) {
         val updated = (listOf(normalized) + load().filterNot { it.id == normalized.id })
             .sortedWith(compareByDescending<DiaryEntry> { it.date }.thenByDescending { it.updatedAt })
             .dedupeActiveEntries()
-            .take(180)
         save(updated)
         clearEntryDraft(normalized.id)
         return updated
@@ -90,7 +88,6 @@ class DiaryStore(context: Context, private val userId: String) {
         val updated = (listOf(merged) + all.filterNot { it.id in ids })
             .sortedWith(compareByDescending<DiaryEntry> { it.date }.thenByDescending { it.updatedAt })
             .dedupeActiveEntries()
-            .take(180)
         save(updated)
         return updated
     }

@@ -1,6 +1,14 @@
 package com.plushledger.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.annotation.DrawableRes
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -52,11 +60,15 @@ fun ReferenceHeader(
     trailingAction: (() -> Unit)? = null
 ) {
     val palette = LocalPlushPalette.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val narrow = maxWidth < 332.dp || LocalDensity.current.fontScale > 1.2f
+    val separateMonth = (narrow && trailingAction != null) || LocalDensity.current.fontScale > 1.45f || maxWidth < 270.dp
+    Column(Modifier.fillMaxWidth()) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(72.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = if (branded) 52.dp else 60.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (branded || mascot) {
+        if (mascot && !narrow) {
             Image(
                 painter = painterResource(mascotRes),
                 contentDescription = null,
@@ -70,7 +82,7 @@ fun ReferenceHeader(
                 Image(
                     painter = painterResource(R.drawable.brand_wordmark),
                     contentDescription = "绒绒记账",
-                    modifier = Modifier.fillMaxWidth(0.68f).height(30.dp),
+                    modifier = Modifier.fillMaxWidth().height(34.dp),
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart
                 )
@@ -82,9 +94,9 @@ fun ReferenceHeader(
                     Icon(Icons.Default.Favorite, contentDescription = null, tint = palette.rose.copy(alpha = 0.35f), modifier = Modifier.size(12.dp))
                 }
             }
-            Text(subtitle, color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!branded && !narrow && subtitle.isNotEmpty()) Text(subtitle, color = palette.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (month != null) {
+        if (month != null && !separateMonth) {
             MonthPill(month, onMonth)
         }
         if (trailingAction != null) {
@@ -94,25 +106,28 @@ fun ReferenceHeader(
             }
         }
     }
+    if (month != null && separateMonth) MonthPill(month, onMonth)
+    }
+    }
 }
 
 @Composable
 fun MonthPill(month: String, onClick: (() -> Unit)?) {
     val palette = LocalPlushPalette.current
     Surface(
-        modifier = Modifier.clickable(enabled = onClick != null) { onClick?.invoke() },
-        shape = RoundedCornerShape(15.dp),
+        modifier = Modifier.clip(CircleShape).clickable(enabled = onClick != null) { onClick?.invoke() },
+        shape = CircleShape,
         color = palette.surface,
         border = BorderStroke(1.dp, palette.border),
-        shadowElevation = 2.dp
+        shadowElevation = 0.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            modifier = Modifier.heightIn(min=44.dp).padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(4.dp))
-            Text(month, color = palette.ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(month, color = palette.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Icon(Icons.Default.ExpandMore, contentDescription = null, tint = palette.muted, modifier = Modifier.size(13.dp))
         }
     }
@@ -135,15 +150,18 @@ fun ReferenceSegment(
         Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items.forEach { (key, label) ->
                 val active = key == selected
+                val fill = animateColorAsState(
+                    if (active) palette.surface else palette.surfaceAlt, tween(160), label = "segment"
+                )
                 Box(
-                    modifier = Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (active) palette.rose else androidx.compose.ui.graphics.Color.Transparent)
-                        .clickable { onSelected(key) },
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(14.dp))
+                        .background(fill.value)
+                        .selectable(selected = active, role = Role.Tab) { if (!active) onSelected(key) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         label,
-                        color = if (active) androidx.compose.ui.graphics.Color.White else palette.muted,
+                        color = if (active) palette.ink else palette.muted,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )

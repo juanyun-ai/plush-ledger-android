@@ -1,0 +1,6 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题（不要公开）
+    url: https://github.com/juanyun-ai/plush-ledger-android/security/policy
+    about: 密钥泄漏、越权、隐私或数据安全问题请按 SECURITY.md 私下报告。
+

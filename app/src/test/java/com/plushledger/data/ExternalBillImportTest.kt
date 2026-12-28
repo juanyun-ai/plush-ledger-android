@@ -6,6 +6,18 @@ import org.junit.Test
 
 class ExternalBillImportTest {
     @Test
+    fun legacyCsvRespectsBookDateWhenCreatedLater() {
+        val csv = """
+            date,time,datetime,occurred_at,type,amount_minor,category,note,account,id
+            2026-11-30,10:15,2026-11-30 10:15:00,1796176800000,expense,2800,午餐,补记,微信,mini-1
+        """.trimIndent()
+        val row = ExternalBillCsvParser.parse("绒绒备份", csv, "mini.csv").entries.single()
+        val local = java.time.Instant.ofEpochMilli(row.occurredAt).atZone(java.time.ZoneId.systemDefault())
+        assertEquals("2026-11-30", local.toLocalDate().toString())
+        assertEquals(2800L, row.amountMinor)
+    }
+
+    @Test
     fun parsesSuccessfulWechatBillAndSkipsRefund() {
         val csv = """
             微信支付账单明细

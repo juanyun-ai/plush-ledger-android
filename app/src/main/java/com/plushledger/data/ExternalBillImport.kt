@@ -130,8 +130,8 @@ object ExternalBillCsvParser {
         val parent = category?.optString("parentId", category.optString("parent_id"))?.let { categories?.get(it) }
         val account = optString("accountId", optString("account_id")).let { accounts?.get(it) }
         val occurred = optLong("occurredAt", optLong("occurred_at", 0L)).takeIf { it > 0L }
+            ?: parseFlexibleTime(optString("datetime"), optString("date"), optString("time"))
             ?: optLong("createdAt", optLong("created_at", 0L)).takeIf { it > 0L }
-            ?: parseTime(optString("datetime", optString("date")))
             ?: System.currentTimeMillis()
         val categoryName = optString("categoryName", optString("category"))
             .ifBlank { category?.optString("name").orEmpty() }
@@ -189,7 +189,8 @@ object ExternalBillCsvParser {
             }
             val date = find(values, "date", "日期")
             val time = find(values, "time", "时间")
-            val timestamp = parseFlexibleTime(
+            // Legacy mini-program CSV wrote the creation time into occurred_at.
+            val timestamp = parseFlexibleTime(find(values, "datetime"), date, time) ?: parseFlexibleTime(
                 find(values, "occurred_at", "datetime", "完整时间", "时间戳", "created_at", "updated_at"),
                 date,
                 time

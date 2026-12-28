@@ -6,6 +6,13 @@ import java.text.NumberFormat
 import java.util.Locale
 
 object Money {
+    // A decimal keyboard can send a comma. Never silently round or strip pasted input.
+    private val entryAmount = Regex("""(?:[0-9]+(?:[.,][0-9]{0,2})?|[.,][0-9]{1,2})""")
+    fun parseEntry(raw: String): Long? {
+        val text = raw.trim()
+        return if (text.matches(entryAmount)) parseToMinor(text.replace(',', '.')) else null
+    }
+
     fun parseToMinor(raw: String): Long? {
         val normalized = raw.trim().replace(",", "")
         if (normalized.isBlank()) return null

@@ -1,0 +1,8 @@
+{
+  "name": "ledger-ci-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "deno": "2.8.1"
+  }
+}

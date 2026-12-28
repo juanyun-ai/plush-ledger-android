@@ -512,8 +512,15 @@ private fun JSONObject.toMembershipOrderInfo() = MembershipOrderInfo(
 )
 
 private fun JSONObject.isAppVisibleOfficialMessage(): Boolean {
-    val source = optString("source_key").lowercase()
+    return isAndroidOfficialMessageSourceVisible(optString("source_key"))
+}
+
+internal fun isAndroidOfficialMessageSourceVisible(sourceKey: String?): Boolean {
+    val source = sourceKey.orEmpty().trim().lowercase()
     if (source.isBlank()) return true
+    if (source.startsWith("release:")) {
+        return source.startsWith("release:android:")
+    }
     if (source.contains("mini") || source.contains("wechat") || source.contains("小程序") || Regex("(^|[:_-])mp($|[:_-])").containsMatchIn(source)) {
         return false
     }

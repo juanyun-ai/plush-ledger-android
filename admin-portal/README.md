@@ -11,7 +11,7 @@
 - 运营总览支持选择日期，App 活跃只展示 `app_activity_events`、Auth 最后登录和 profile 设备同步能证明的数据，不把记账发生日伪装成登录。
 - 可点开单个用户查看画像、反馈记录、近 7 日 / 近 30 日 / 近 12 月活动和记账趋势；没有事件流水的旧版本数据会明确标注证据边界。
 - 发布、编辑、删除官方消息，并按 App / 小程序 / 通用区分发布范围。
-- 创建或更新 App Android 与微信小程序版本记录。
+- 分别创建或更新 Android、iOS 与微信小程序版本记录，并区分候选、开发、审核、正式和退役阶段。
 - 管理预留的远程配置项，并按 App / 小程序 / 通用区分配置范围。
 - 汇总常用运维入口。
 
@@ -44,6 +44,7 @@
 ## 安全边界
 
 - 前端只使用 Supabase publishable/anon key 和用户登录 token。
+- 管理员 access token 只保存在当前标签页的 `sessionStorage`，关闭标签页后失效；连接 URL 与 publishable key 才保存在 `localStorage`。
 - `SUPABASE_SERVICE_ROLE_KEY` 只放在 Supabase Edge Function Secrets。
 - 管理函数会校验当前登录用户是否为管理员。
 - 远程配置表 `app_config` 只适合放非敏感公开配置，不要放密钥。
